@@ -123,18 +123,28 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
 
             <View style={styles.formCard}>
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>WATER PLANT FACILITY NAME</Text>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>WATER PLANT FACILITY NAME</Text>
+                  <View style={styles.lockedBadge}>
+                    <Text style={styles.lockedBadgeText}>Verified & Locked</Text>
+                  </View>
+                </View>
                 <TextInput
-                  style={styles.input}
-                  value={plantName}
-                  onChangeText={setPlantName}
+                  style={[styles.input, styles.lockedInput]}
+                  value={plantName || 'AquaPure Chennai Bottling'}
+                  editable={false}
                 />
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>ISI LICENSE REGISTRATION NUMBER (VERIFIED & LOCKED)</Text>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>ISI LICENCE REGISTRATION NUMBER</Text>
+                  <View style={styles.lockedBadge}>
+                    <Text style={styles.lockedBadgeText}>Verified & Locked</Text>
+                  </View>
+                </View>
                 <TextInput
-                  style={[styles.input, { fontFamily: 'monospace', backgroundColor: '#F1F5F9', color: '#475569', fontWeight: '700' }]}
+                  style={[styles.input, styles.lockedInput, { fontFamily: 'monospace', fontWeight: '700' }]}
                   value={isiNumber || 'CM/L-8291024'}
                   editable={false}
                   autoCapitalize="characters"
@@ -142,53 +152,50 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>DAILY BOTTLING OUTPUT CAPACITY</Text>
-                <TextInput
-                  style={styles.input}
-                  value={dailyCapacity}
-                  onChangeText={setDailyCapacity}
-                />
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>DAILY BOTTLING CAPACITY</Text>
+                  <View style={styles.editableBadge}>
+                    <Text style={styles.editableBadgeText}>Editable</Text>
+                  </View>
+                </View>
+                <View style={styles.capacityInputContainer}>
+                  <TextInput
+                    style={[styles.input, styles.capacityInput]}
+                    value={dailyCapacity}
+                    onChangeText={(text) => {
+                      const digits = text.replace(/[^0-9]/g, '');
+                      setDailyCapacity(digits ? Number(digits).toLocaleString('en-IN') : '');
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="50,000"
+                    placeholderTextColor="#94A3B8"
+                  />
+                  <View style={styles.capacitySuffixBadge}>
+                    <Text style={styles.capacitySuffixText}>cans/day</Text>
+                  </View>
+                </View>
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>MAX DISTRIBUTOR ALLOCATION</Text>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>FACILITY ADDRESS</Text>
+                  <View style={styles.lockedBadge}>
+                    <Text style={styles.lockedBadgeText}>Verified & Locked</Text>
+                  </View>
+                </View>
                 <TextInput
-                  style={styles.input}
-                  value={distributorCapacity}
-                  onChangeText={setDistributorCapacity}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>FACILITY ADDRESS</Text>
-                <TextInput
-                  style={[styles.input, { height: 60, textAlignVertical: 'top' }]}
-                  value={address}
-                  onChangeText={setAddress}
+                  style={[styles.input, styles.lockedInput, { minHeight: 48 }]}
+                  value={address || '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'}
+                  editable={false}
                   multiline
                 />
               </View>
-
-              <NativePressable
-                style={styles.checkboxRow}
-                onPress={() => setHasInhousePrinter(!hasInhousePrinter)}
-                haptic="selection"
-                scaleActive={0.99}
-              >
-                <View style={[styles.checkbox, hasInhousePrinter && styles.checkboxActive]}>
-                  {hasInhousePrinter && <CheckCircle2 size={12} color={COLORS.white} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.checkboxLabel}>Facility Has In-House Label Printing</Text>
-                  <Text style={styles.checkboxSubtext}>Check if plant applies shrink sleeves internally</Text>
-                </View>
-              </NativePressable>
             </View>
           </ScrollView>
 
           <View style={styles.modalFooter}>
             <AppleButton
-              title="Save Facility Profile"
+              title="Save Capacity Specs"
               variant="plant"
               size="md"
               loading={isSaving}
@@ -277,6 +284,40 @@ const styles = StyleSheet.create({
   inputGroup: {
     gap: 4,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  lockedBadge: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    borderWidth: 0.8,
+    borderColor: '#A7F3D0',
+  },
+  lockedBadgeText: {
+    fontSize: 8,
+    fontWeight: '700',
+    color: '#059669',
+    textTransform: 'uppercase',
+  },
+  editableBadge: {
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    borderWidth: 0.8,
+    borderColor: '#BAE6FD',
+  },
+  editableBadgeText: {
+    fontSize: 8,
+    fontWeight: '700',
+    color: '#0284C7',
+    textTransform: 'uppercase',
+  },
   label: {
     ...TYPOGRAPHY.xs,
     fontWeight: '800',
@@ -291,6 +332,40 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm + 2,
     ...TYPOGRAPHY.xs,
     color: COLORS.slate900,
+  },
+  lockedInput: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#CBD5E1',
+    borderStyle: 'dashed',
+    color: '#475569',
+    fontWeight: '700',
+  },
+  capacityInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  capacityInput: {
+    flex: 1,
+    paddingRight: 80,
+    fontWeight: '700',
+    borderColor: '#0284C7',
+    backgroundColor: '#FFFFFF',
+  },
+  capacitySuffixBadge: {
+    position: 'absolute',
+    right: 8,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  capacitySuffixText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
   },
   checkboxRow: {
     flexDirection: 'row',

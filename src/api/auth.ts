@@ -18,9 +18,17 @@ export const authApi = {
     role: string;
     email?: string;
     address?: string;
+    isi?: string;
+    isiNumber?: string;
     isi_registration_number?: string;
+    fssai?: string;
+    dailyCapacity?: string;
+    capacity?: string;
+    upi_id?: string;
     pincode?: string;
+    area?: string;
     city?: string;
+    [key: string]: any;
   }) => api.post('/auth/register', data),
 
   me: () => api.get('/auth/me'),

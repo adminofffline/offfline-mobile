@@ -959,7 +959,11 @@ export function PlantDashboardScreen({ navigation }: any) {
   }
   const currentDetailOrder = selectedDetailOrder || activeDetailOrderRef.current;
   const [plantProfileName, setPlantProfileName] = useState(
-    currentUser?.fullName || (currentUser as any)?.plantName || ''
+    currentUser?.plantName ||
+    currentUser?.companyName ||
+    currentUser?.fullName ||
+    (currentUser as any)?.plant_profile?.water_brand_name ||
+    'Acme Global Brands Ltd.'
   );
   const [plantIsiNumber, setPlantIsiNumber] = useState(
     currentUser?.isiNumber ||
@@ -970,11 +974,15 @@ export function PlantDashboardScreen({ navigation }: any) {
     'CM/L-8291024'
   );
   const [plantAddress, setPlantAddress] = useState(
-    currentUser?.address || ''
+    currentUser?.address ||
+    (currentUser as any)?.plant_profile?.address ||
+    '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'
   );
-  const [plantCapacity, setPlantCapacity] = useState(
-    currentUser?.dailyCapacity || ''
-  );
+  const [plantCapacity, setPlantCapacity] = useState(() => {
+    const raw = currentUser?.dailyCapacity || (currentUser as any)?.plant_profile?.can_distribution_capacity || '50000';
+    const digits = String(raw).replace(/[^0-9]/g, '');
+    return digits ? Number(digits).toLocaleString('en-IN') : '50,000';
+  });
 
   // Password Form States
   const [oldPassword, setOldPassword] = useState('');
@@ -1037,7 +1045,11 @@ export function PlantDashboardScreen({ navigation }: any) {
         if (p.plant_name || p.name || p.company_name) setPlantProfileName(p.plant_name || p.name || p.company_name);
         if (p.isi_licence_number || p.isi_number || p.isiNumber || p.isi) setPlantIsiNumber(p.isi_licence_number || p.isi_number || p.isiNumber || p.isi);
         if (p.address) setPlantAddress(p.address);
-        if (p.daily_capacity || p.dailyCapacity || p.capacity) setPlantCapacity(p.daily_capacity || p.dailyCapacity || p.capacity);
+        if (p.daily_capacity || p.dailyCapacity || p.capacity) {
+          const capRaw = p.daily_capacity || p.dailyCapacity || p.capacity;
+          const capDigits = String(capRaw).replace(/[^0-9]/g, '');
+          setPlantCapacity(capDigits ? Number(capDigits).toLocaleString('en-IN') : '50,000');
+        }
       } else if (currentUser?.fullName) {
         setPlantProfileName(currentUser.fullName);
       }
@@ -1420,19 +1432,13 @@ export function PlantDashboardScreen({ navigation }: any) {
         // Immediate Duplicate Check (Prevents double counting for the same physical QR)
         if (scannedQrSetRef.current.has(cleanQr)) {
           triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
-          setScanResultData({
-            status: 'DUPLICATE',
-            qrId: cleanQr,
-            canId: cleanQr,
-            campaignTitle: activeCamp?.campaign || 'Water Bottling Production',
-            brandName: activeCamp?.brand || 'Offfline Verified',
-            plantName: plantProfileName || 'Water Plant Facility',
-            locationName: activeCamp?.location || currentLocationDisplay,
-            scanType: 'PLANT',
-            title: '⚠️ Already Scanned',
+          return {
+            success: false,
+            already_scanned: true,
+            is_rescan: true,
+            can_id: cleanQr,
             message: 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
-          });
-          return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
+          };
         }
         scannedQrSetRef.current.add(cleanQr);
 
@@ -1471,19 +1477,13 @@ export function PlantDashboardScreen({ navigation }: any) {
 
               if (isDupRetry) {
                 triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
-                setScanResultData({
-                  status: 'DUPLICATE',
-                  qrId: cleanQr,
-                  canId: cleanQr,
-                  campaignTitle: activeCamp?.campaign || 'Water Bottling Production',
-                  brandName: activeCamp?.brand || 'Offfline Verified',
-                  plantName: plantProfileName || 'Water Plant Facility',
-                  locationName: activeCamp?.location || currentLocationDisplay,
-                  scanType: 'PLANT',
-                  title: '⚠️ Already Scanned',
+                return {
+                  success: false,
+                  already_scanned: true,
+                  is_rescan: true,
+                  can_id: cleanQr,
                   message: retryErr?.response?.data?.message || 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
-                });
-                return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
+                };
               }
               return { success: false, message: retryErr?.message };
             }
@@ -1496,19 +1496,13 @@ export function PlantDashboardScreen({ navigation }: any) {
 
             if (isDup) {
               triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
-              setScanResultData({
-                status: 'DUPLICATE',
-                qrId: cleanQr,
-                canId: cleanQr,
-                campaignTitle: activeCamp?.campaign || 'Water Bottling Production',
-                brandName: activeCamp?.brand || 'Offfline Verified',
-                plantName: plantProfileName || 'Water Plant Facility',
-                locationName: activeCamp?.location || currentLocationDisplay,
-                scanType: 'PLANT',
-                title: '⚠️ Already Scanned',
+              return {
+                success: false,
+                already_scanned: true,
+                is_rescan: true,
+                can_id: cleanQr,
                 message: apiErr?.response?.data?.message || 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
-              });
-              return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
+              };
             }
             return { success: false, message: apiErr?.message };
           }
@@ -1518,19 +1512,13 @@ export function PlantDashboardScreen({ navigation }: any) {
         if (isRescan) {
           const dupCanId = serverRes?.data?.can_id || cleanQr;
           triggerToast(`⚠️ Already Scanned: QR (${dupCanId}) was already recorded!`);
-          setScanResultData({
-            status: 'DUPLICATE',
-            qrId: dupCanId,
-            canId: dupCanId,
-            campaignTitle: activeCamp?.campaign || 'Water Bottling Production',
-            brandName: activeCamp?.brand || 'Offfline Verified',
-            plantName: plantProfileName || 'Water Plant Facility',
-            locationName: activeCamp?.location || currentLocationDisplay,
-            scanType: 'PLANT',
-            title: '⚠️ Already Scanned',
+          return {
+            success: false,
+            already_scanned: true,
+            is_rescan: true,
+            can_id: dupCanId,
             message: serverRes?.data?.message || 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
-          });
-          return { success: false, already_scanned: true, is_rescan: true, can_id: dupCanId };
+          };
         }
 
         const canIdRecorded = serverRes?.data?.can_id || cleanQr;
@@ -1630,22 +1618,32 @@ export function PlantDashboardScreen({ navigation }: any) {
   // ── Handle Save Profile to Production ──
   const handleSaveProfile = async () => {
     try {
+      const cleanCapacityNumber = parseInt(plantCapacity.replace(/[^0-9]/g, ''), 10) || 50000;
+      const formattedCapacityStr = `${cleanCapacityNumber.toLocaleString('en-IN')} cans/day`;
+
       await Promise.all([
         plantApi.updateProfile({
           name: plantProfileName,
           isi_number: plantIsiNumber,
           address: plantAddress,
-          capacity: plantCapacity,
+          capacity: formattedCapacityStr,
+        }).catch(() => null),
+        plantApi.saveCapacity({
+          min_capacity: 500,
+          max_capacity: cleanCapacityNumber,
+          has_inhouse_printer: false,
+          city: 'Chennai',
         }).catch(() => null),
         authApi.updateProfile({
           fullName: plantProfileName,
           address: plantAddress,
           isi_number: plantIsiNumber,
-          capacity: plantCapacity,
+          capacity: formattedCapacityStr,
+          dailyCapacity: formattedCapacityStr,
         }).catch(() => null),
       ]);
       await refreshProfile().catch(() => null);
-      triggerToast('✓ Plant profile successfully synced to production!');
+      triggerToast('✓ Plant capacity successfully saved!');
       setShowProfileModal(false);
     } catch (e) {
       triggerToast('Failed to update plant profile');
@@ -2064,15 +2062,21 @@ export function PlantDashboardScreen({ navigation }: any) {
 
               {/* Non-Scrollable Optimized Grid Form */}
               <View style={styles.profileFormContainer}>
-                {/* Row 1 (Full Width): Plant / Company Name */}
+                {/* Row 1 (Full Width): Plant / Company Name (Locked & Verified) */}
                 <View style={styles.formFieldGroup}>
-                  <Text style={styles.inputLabel}>PLANT / COMPANY NAME</Text>
-                  <View style={styles.inputFieldContainer}>
-                    <Building2 size={14} color="#0284C7" strokeWidth={2} />
+                  <View style={styles.labelWithBadgeRow}>
+                    <Text style={styles.inputLabel}>PLANT / COMPANY NAME</Text>
+                    <View style={styles.lockedBadgePill}>
+                      <Lock size={8.5} color="#059669" />
+                      <Text style={styles.lockedBadgeText}>Verified</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.inputFieldContainer, styles.lockedInputFieldContainer]}>
+                    <Building2 size={14} color="#059669" strokeWidth={2} />
                     <TextInput
-                      style={styles.modalTextInput}
-                      value={plantProfileName}
-                      onChangeText={setPlantProfileName}
+                      style={[styles.modalTextInput, styles.lockedInputText]}
+                      value={plantProfileName || currentUser?.fullName || currentUser?.companyName || 'AquaPure Chennai Bottling'}
+                      editable={false}
                       placeholder="Enter plant name"
                       placeholderTextColor="#94A3B8"
                     />
@@ -2083,7 +2087,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                 <View style={styles.formRow2Col}>
                   <View style={styles.formCol}>
                     <View style={styles.labelWithBadgeRow}>
-                      <Text style={styles.inputLabel}>ISI LICENCE (CM/L NUMBER)</Text>
+                      <Text style={styles.inputLabel}>ISI LICENCE (CM/L)</Text>
                       <View style={styles.lockedBadgePill}>
                         <Lock size={8.5} color="#059669" />
                         <Text style={styles.lockedBadgeText}>Verified</Text>
@@ -2101,29 +2105,51 @@ export function PlantDashboardScreen({ navigation }: any) {
                     </View>
                   </View>
                   <View style={styles.formCol}>
-                    <Text style={styles.inputLabel}>DAILY BOTTLING CAPACITY</Text>
-                    <View style={styles.inputFieldContainer}>
+                    <View style={styles.labelWithBadgeRow}>
+                      <Text style={styles.inputLabel}>BOTTLING CAPACITY</Text>
+                      <View style={styles.editableBadgePill}>
+                        <Text style={styles.editableBadgeText}>Editable</Text>
+                      </View>
+                    </View>
+                    <View style={[styles.inputFieldContainer, styles.capacityInputFieldContainer]}>
                       <Gauge size={14} color="#0284C7" strokeWidth={2} />
                       <TextInput
-                        style={styles.modalTextInput}
+                        style={[styles.modalTextInput, styles.capacityInputText]}
                         value={plantCapacity}
-                        onChangeText={setPlantCapacity}
-                        placeholder="e.g. 50,000 cans/day"
+                        onChangeText={(text) => {
+                          const digitsOnly = text.replace(/[^0-9]/g, '');
+                          if (!digitsOnly) {
+                            setPlantCapacity('');
+                          } else {
+                            setPlantCapacity(Number(digitsOnly).toLocaleString('en-IN'));
+                          }
+                        }}
+                        keyboardType="number-pad"
+                        placeholder="50,000"
                         placeholderTextColor="#94A3B8"
                       />
+                      <View style={styles.capacitySuffixBadge}>
+                        <Text style={styles.capacitySuffixText}>cans/day</Text>
+                      </View>
                     </View>
                   </View>
                 </View>
 
-                {/* Row 3 (Full Width): Plant Location / Address */}
+                {/* Row 3 (Full Width): Plant Location / Address (Locked & Verified) */}
                 <View style={styles.formFieldGroup}>
-                  <Text style={styles.inputLabel}>PLANT LOCATION / ADDRESS</Text>
-                  <View style={styles.inputFieldContainer}>
-                    <MapPin size={14} color="#0284C7" strokeWidth={2} />
+                  <View style={styles.labelWithBadgeRow}>
+                    <Text style={styles.inputLabel}>PLANT LOCATION / ADDRESS</Text>
+                    <View style={styles.lockedBadgePill}>
+                      <Lock size={8.5} color="#059669" />
+                      <Text style={styles.lockedBadgeText}>Verified</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.inputFieldContainer, styles.lockedInputFieldContainer]}>
+                    <MapPin size={14} color="#059669" strokeWidth={2} />
                     <TextInput
-                      style={styles.modalTextInput}
-                      value={plantAddress}
-                      onChangeText={setPlantAddress}
+                      style={[styles.modalTextInput, styles.lockedInputText]}
+                      value={plantAddress || currentUser?.address || '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'}
+                      editable={false}
                       placeholder="e.g. Facility Address, City"
                       placeholderTextColor="#94A3B8"
                     />
@@ -2138,7 +2164,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                   scaleActive={0.97}
                 >
                   <ShieldCheck color="#FFFFFF" size={17} strokeWidth={2.2} />
-                  <Text style={styles.saveProfileBtnText}>Save Profile Changes</Text>
+                  <Text style={styles.saveProfileBtnText}>Save Capacity Specs</Text>
                 </NativePressable>
               </View>
             </View>
@@ -4344,6 +4370,45 @@ const styles = StyleSheet.create({
   monoInputText: {
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     letterSpacing: 0.3,
+  },
+  editableBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    backgroundColor: '#E0F2FE',
+    borderWidth: 0.8,
+    borderColor: '#BAE6FD',
+  },
+  editableBadgeText: {
+    fontSize: 8,
+    fontWeight: '700',
+    color: '#0284C7',
+    textTransform: 'uppercase',
+    letterSpacing: 0.2,
+  },
+  capacityInputFieldContainer: {
+    borderColor: '#0284C7',
+    backgroundColor: '#FFFFFF',
+    paddingRight: 6,
+  },
+  capacityInputText: {
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  capacitySuffixBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  capacitySuffixText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: '#64748B',
   },
   saveProfileBtn: {
     flexDirection: 'row',

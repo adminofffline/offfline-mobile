@@ -259,9 +259,10 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
       const cleanCode = extractCleanQrId(rawVal) || String(rawVal).trim();
       if (!cleanCode || cleanCode.length < 1) return;
+      const canonicalUrl = toCanonicalQrUrl(rawVal) || cleanCode;
 
       // If already processed in this continuous session, immediately trigger the Already Scanned popup!
-      if (!isManual && sessionScannedCodesRef.current.has(cleanCode)) {
+      if (!isManual && (sessionScannedCodesRef.current.has(cleanCode) || sessionScannedUrlsRef.current.has(canonicalUrl))) {
         showDuplicatePopup(cleanCode);
         return;
       }
@@ -271,6 +272,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       if (!isManual && now - lastScannedTime < 2500) return;
       recentCodesRef.current.set(cleanCode, now);
       sessionScannedCodesRef.current.add(cleanCode);
+      sessionScannedUrlsRef.current.add(canonicalUrl);
 
       if (recentCodesRef.current.size > 50) {
         recentCodesRef.current.forEach((time, c) => {
@@ -1334,6 +1336,18 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '600',
     color: '#94A3B8',
+  },
+  scannerGuidanceCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  scannerGuidanceText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#E2E8F0',
+    letterSpacing: -0.1,
   },
 });
 
