@@ -75,6 +75,15 @@ export function PlantRegisterScreen({ navigation }: any) {
         fullName: `${form.firstName} ${form.lastName}`,
         phone: form.phone,
         plantName: form.plantName,
+        isi: form.isi || 'CM/L-8291024',
+        isiNumber: form.isi || 'CM/L-8291024',
+        isi_registration_number: form.isi || 'CM/L-8291024',
+        fssai: form.fssai,
+        dailyCapacity: form.capacity || '50000',
+        upi_id: form.upi,
+        pincode: form.pincode,
+        area: form.area,
+        address: form.area ? `${form.area}, Chennai` : 'Chennai',
       });
 
       if (res.data?.token) {

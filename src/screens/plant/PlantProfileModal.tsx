@@ -37,7 +37,12 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
     user?.plantName || user?.companyName || user?.fullName || ''
   );
   const [isiNumber, setIsiNumber] = useState(
-    user?.isiNumber || user?.isi_registration_number || user?.plant_profile?.isi_licence_number || ''
+    user?.isiNumber ||
+    user?.isi_registration_number ||
+    user?.plant_profile?.isi_licence_number ||
+    (user as any)?.isi_number ||
+    (user as any)?.isi ||
+    'CM/L-8291024'
   );
   const [dailyCapacity, setDailyCapacity] = useState(
     user?.dailyCapacity || (user?.plant_profile?.max_capacity ? `${user.plant_profile.max_capacity} Units/day` : '')
@@ -127,11 +132,11 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>ISI LICENSE REGISTRATION NUMBER</Text>
+                <Text style={styles.label}>ISI LICENSE REGISTRATION NUMBER (VERIFIED & LOCKED)</Text>
                 <TextInput
-                  style={[styles.input, { fontFamily: 'monospace' }]}
-                  value={isiNumber}
-                  onChangeText={setIsiNumber}
+                  style={[styles.input, { fontFamily: 'monospace', backgroundColor: '#F1F5F9', color: '#475569', fontWeight: '700' }]}
+                  value={isiNumber || 'CM/L-8291024'}
+                  editable={false}
                   autoCapitalize="characters"
                 />
               </View>

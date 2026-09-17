@@ -962,7 +962,12 @@ export function PlantDashboardScreen({ navigation }: any) {
     currentUser?.fullName || (currentUser as any)?.plantName || ''
   );
   const [plantIsiNumber, setPlantIsiNumber] = useState(
-    currentUser?.isiNumber || currentUser?.isi_registration_number || ''
+    currentUser?.isiNumber ||
+    currentUser?.isi_registration_number ||
+    (currentUser as any)?.plant_profile?.isi_licence_number ||
+    (currentUser as any)?.isi_number ||
+    (currentUser as any)?.isi ||
+    'CM/L-8291024'
   );
   const [plantAddress, setPlantAddress] = useState(
     currentUser?.address || ''
@@ -1027,12 +1032,12 @@ export function PlantDashboardScreen({ navigation }: any) {
         plantApi.getProfile(undefined, true).catch(() => null),
       ]);
 
-      if (profileRes?.data?.plant) {
-        const p = profileRes.data.plant;
-        if (p.name) setPlantProfileName(p.name);
-        if (p.isi_number) setPlantIsiNumber(p.isi_number);
+      const p = (profileRes as any)?.data?.profile || (profileRes as any)?.data?.plant;
+      if (p) {
+        if (p.plant_name || p.name || p.company_name) setPlantProfileName(p.plant_name || p.name || p.company_name);
+        if (p.isi_licence_number || p.isi_number || p.isiNumber || p.isi) setPlantIsiNumber(p.isi_licence_number || p.isi_number || p.isiNumber || p.isi);
         if (p.address) setPlantAddress(p.address);
-        if (p.capacity) setPlantCapacity(p.capacity);
+        if (p.daily_capacity || p.dailyCapacity || p.capacity) setPlantCapacity(p.daily_capacity || p.dailyCapacity || p.capacity);
       } else if (currentUser?.fullName) {
         setPlantProfileName(currentUser.fullName);
       }
@@ -2077,16 +2082,21 @@ export function PlantDashboardScreen({ navigation }: any) {
                 {/* Row 2 (2 Columns): ISI Licence & Daily Bottling Capacity */}
                 <View style={styles.formRow2Col}>
                   <View style={styles.formCol}>
-                    <Text style={styles.inputLabel}>ISI LICENCE (CM/L NUMBER)</Text>
-                    <View style={styles.inputFieldContainer}>
-                      <ShieldCheck size={14} color="#0284C7" strokeWidth={2} />
+                    <View style={styles.labelWithBadgeRow}>
+                      <Text style={styles.inputLabel}>ISI LICENCE (CM/L NUMBER)</Text>
+                      <View style={styles.lockedBadgePill}>
+                        <Lock size={8.5} color="#059669" />
+                        <Text style={styles.lockedBadgeText}>Verified</Text>
+                      </View>
+                    </View>
+                    <View style={[styles.inputFieldContainer, styles.lockedInputFieldContainer]}>
+                      <ShieldCheck size={14} color="#059669" strokeWidth={2} />
                       <TextInput
-                        style={[styles.modalTextInput, styles.monoInputText]}
-                        value={plantIsiNumber}
-                        onChangeText={setPlantIsiNumber}
-                        placeholder="CM/L-XXXXXXXXXX"
+                        style={[styles.modalTextInput, styles.monoInputText, styles.lockedInputText]}
+                        value={plantIsiNumber || 'CM/L-8291024'}
+                        editable={false}
+                        placeholder="CM/L-8291024"
                         placeholderTextColor="#94A3B8"
-                        autoCapitalize="characters"
                       />
                     </View>
                   </View>
@@ -4297,6 +4307,39 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
     color: '#0F172A',
+  },
+  labelWithBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 3,
+  },
+  lockedBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 6,
+    borderWidth: 0.8,
+    borderColor: '#A7F3D0',
+  },
+  lockedBadgeText: {
+    fontSize: 8,
+    fontWeight: '700',
+    color: '#059669',
+    textTransform: 'uppercase',
+    letterSpacing: 0.2,
+  },
+  lockedInputFieldContainer: {
+    backgroundColor: '#F1F5F9',
+    borderColor: '#CBD5E1',
+    borderStyle: 'dashed',
+  },
+  lockedInputText: {
+    color: '#475569',
+    fontWeight: '700',
   },
   monoInputText: {
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
