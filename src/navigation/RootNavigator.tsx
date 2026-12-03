@@ -31,7 +31,7 @@ export function RootNavigator() {
     <NavigationContainer>
       {!token || !user ? (
         <AuthNavigator />
-      ) : user.status === 'Pending' ? (
+      ) : (user.status === 'Pending' || user.status === 'Pending Approval') ? (
         <WaitingForApprovalScreen />
       ) : user.status === 'Rejected' ? (
         <RegistrationRejectedScreen />

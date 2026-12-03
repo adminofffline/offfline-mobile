@@ -4,9 +4,6 @@ export const authApi = {
   login: (data: { phone?: string; email?: string; password: string; role?: string }) =>
     api.post('/auth/login', data),
 
-  demoLogin: (role: string) =>
-    api.post('/auth/demo-login', { role }),
-
   register: (data: {
     fullName?: string;
     ownerName?: string;

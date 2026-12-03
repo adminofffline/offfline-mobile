@@ -1,69 +1,79 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, SafeAreaView, ActivityIndicator, Modal } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, SafeAreaView, ActivityIndicator, Alert } from 'react-native';
 import { ArrowLeft, Truck, Check } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../../constants/theme';
 import { authApi } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
-import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
+import { lookupLocality } from '../../api/pincode';
+import { emailError } from '../../utils/validation';
+import { AreaAutocompleteInput } from '../../components/AreaAutocompleteInput';
+import { PasswordInput } from '../../components/PasswordInput';
 
 export function DistributorRegisterScreen({ navigation }: any) {
   const { signIn } = useAuth();
   
   const [form, setForm] = useState({
-    firstName: '', lastName: '', email: '', phone: '',
-    company: '', fssai: '', gstin: '', capacity: '', upi: '',
+    firstName: '', lastName: '', email: '', phone: '', upi: '',
     pincode: '', area: '', password: '', confirmPwd: ''
   });
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   
-  // OTP logic
-  const [showOtpModal, setShowOtpModal] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [phoneVerified, setPhoneVerified] = useState(false);
-
   const setVal = (key: string, val: string) => setForm(p => ({ ...p, [key]: val }));
+  const [areaLoading, setAreaLoading] = useState(false);
+  const areaEditedRef = useRef(false);
+  const lookupIdRef = useRef(0);
 
-  const handleSendOtp = () => {
-    if (form.phone.length !== 10) return;
-    try {
-      ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
-    } catch (e) {}
-    setOtpSent(true);
-  };
-
-  const handleVerifyOtp = () => {
-    if (otpCode.length === 6) {
-      try {
-        ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
-      } catch (e) {}
-      setPhoneVerified(true);
-      setShowOtpModal(false);
-    }
+  const handlePincode = async (v: string) => {
+    const pin = v.replace(/\D/g, '');
+    setVal('pincode', pin);
+    if (pin.length !== 6) return;
+    const id = ++lookupIdRef.current;
+    setAreaLoading(true);
+    const locality = await lookupLocality(pin);
+    if (id !== lookupIdRef.current) return;
+    setAreaLoading(false);
+    if (locality && !areaEditedRef.current) setVal('area', locality);
   };
 
   const handleRegister = async () => {
     if (loading) return;
     setError('');
-    if (!phoneVerified) return setError('Please verify your phone number first');
+    if (!form.firstName.trim()) return setError('Please enter your first name');
+    const emailProblem = emailError(form.email);
+    if (emailProblem) return setError(emailProblem);
+    if (!/^\d{10}$/.test(form.phone)) return setError('Please enter a valid 10-digit mobile number');
+    if (!/^\d{6}$/.test(form.pincode)) return setError('Please enter a valid 6-digit pincode');
+    if (!form.area.trim()) return setError('Please enter your area / locality');
+    if (!/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(form.upi.trim())) return setError('Please enter a valid Settlement UPI ID (e.g. name@okhdfcbank)');
+    if (form.password.length < 6) return setError('Password must be at least 6 characters');
     if (form.password !== form.confirmPwd) return setError('Passwords do not match');
 
     setLoading(true);
     try {
       const res = await authApi.register({
-        email: form.email,
+        email: form.email.trim(),
         password: form.password,
         role: 'DISTRIBUTOR',
-        fullName: `${form.firstName} ${form.lastName}`,
+        upi_id: form.upi.trim(),
+        fullName: `${form.firstName.trim()} ${form.lastName.trim()}`.trim(),
         phone: form.phone,
-        companyName: form.company,
+        pincode: form.pincode,
+        area: form.area.trim(),
+        address: `${form.area.trim()}, Chennai - ${form.pincode}`,
       });
 
-      if (res.data?.token) {
-        await signIn(form.email, form.password);
-        // Will auto-navigate to Pending Approval screen or Dashboard
+      const login = res.data?.token ? await signIn(form.email.trim(), form.password, 'DISTRIBUTOR') : null;
+      if (!login?.success) {
+        // Account is saved; production accounts wait for admin approval before they can sign in.
+        Alert.alert(
+          'Registration submitted',
+          login?.message && !/review|approv/i.test(login.message)
+            ? login.message
+            : 'Your distributor account has been created and is waiting for admin approval. You can sign in once it is approved.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }]
+        );
       }
     } catch (err: any) {
       setError(err.response?.data?.message || 'Registration failed');
@@ -82,7 +92,7 @@ export function DistributorRegisterScreen({ navigation }: any) {
         <View style={{ width: 24 }} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.heroSection}>
           <View style={styles.iconWrapper}>
             <Truck color={COLORS.primary} size={32} />
@@ -107,42 +117,36 @@ export function DistributorRegisterScreen({ navigation }: any) {
 
           <TextInput style={styles.input} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={v => setVal('email', v)} />
           
-          <View style={styles.row}>
-            <TextInput style={[styles.input, styles.flex1]} placeholder="Phone Number (10 digits)" keyboardType="number-pad" maxLength={10} value={form.phone} onChangeText={v => setVal('phone', v)} editable={!phoneVerified} />
-            <TouchableOpacity 
-              style={[styles.verifyBtn, phoneVerified && styles.verifiedBtn, form.phone.length !== 10 && styles.disabledBtn]} 
-              onPress={() => !phoneVerified && setShowOtpModal(true)}
-              disabled={phoneVerified || form.phone.length !== 10}
-            >
-              <Text style={[styles.verifyBtnText, phoneVerified && {color: '#fff'}]}>
-                {phoneVerified ? 'Verified ✓' : 'Verify'}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          <TextInput style={styles.input} placeholder="Mobile Number (10 digits)" placeholderTextColor={COLORS.slate400} keyboardType="number-pad" maxLength={10} value={form.phone} onChangeText={v => setVal('phone', v.replace(/\D/g, ''))} />
         </View>
 
         <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Business Details</Text>
-          <TextInput style={styles.input} placeholder="Company Legal Name" value={form.company} onChangeText={v => setVal('company', v)} />
-          <TextInput style={styles.input} placeholder="FSSAI License ID" value={form.fssai} onChangeText={v => setVal('fssai', v)} autoCapitalize="characters" />
-          <TextInput style={styles.input} placeholder="GSTIN (Optional)" value={form.gstin} onChangeText={v => setVal('gstin', v)} autoCapitalize="characters" />
-          <TextInput style={styles.input} placeholder="Delivery Capacity (cans/day)" keyboardType="number-pad" value={form.capacity} onChangeText={v => setVal('capacity', v)} />
-          <TextInput style={styles.input} placeholder="Settlement UPI ID" value={form.upi} onChangeText={v => setVal('upi', v)} autoCapitalize="none" />
+          <Text style={styles.sectionTitle}>Payment Details</Text>
+          <Text style={styles.helperText}>Your delivery earnings are paid to this UPI ID.</Text>
+          <TextInput style={styles.input} placeholder="Settlement UPI ID (e.g. name@okhdfcbank)" placeholderTextColor={COLORS.slate400} autoCapitalize="none" autoCorrect={false} value={form.upi} onChangeText={v => setVal('upi', v)} />
         </View>
 
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>Delivery Operating Zone</Text>
-          <View style={styles.row}>
-            <TextInput style={[styles.input, styles.flex1]} placeholder="Primary Pincode" keyboardType="number-pad" maxLength={6} value={form.pincode} onChangeText={v => setVal('pincode', v)} />
-            <View style={{ width: SPACING.md }} />
-            <TextInput style={[styles.input, styles.flex1, {backgroundColor: '#f1f5f9'}]} placeholder="Area (Auto)" value={form.pincode.length === 6 ? 'Chennai Hub' : ''} editable={false} />
-          </View>
+          <AreaAutocompleteInput
+            containerStyle={{ marginBottom: SPACING.sm }}
+            value={form.area}
+            placeholder={areaLoading ? 'Finding area…' : 'Area / Locality (e.g. Anna Nagar)'}
+            onChangeText={v => { areaEditedRef.current = v.length > 0; setVal('area', v); }}
+            onSelect={o => {
+              areaEditedRef.current = true;
+              lookupIdRef.current++; // cancel any pending pincode lookup
+              setAreaLoading(false);
+              setForm(p => ({ ...p, area: o.locality, pincode: o.pincode }));
+            }}
+          />
+          <TextInput style={styles.input} placeholder="Pincode" placeholderTextColor={COLORS.slate400} keyboardType="number-pad" maxLength={6} value={form.pincode} onChangeText={handlePincode} />
         </View>
 
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>Security</Text>
-          <TextInput style={styles.input} placeholder="Password" secureTextEntry value={form.password} onChangeText={v => setVal('password', v)} />
-          <TextInput style={styles.input} placeholder="Confirm Password" secureTextEntry value={form.confirmPwd} onChangeText={v => setVal('confirmPwd', v)} />
+          <PasswordInput containerStyle={{ marginBottom: SPACING.sm }} placeholder="Password" value={form.password} onChangeText={v => setVal('password', v)} />
+          <PasswordInput containerStyle={{ marginBottom: SPACING.sm }} placeholder="Confirm Password" value={form.confirmPwd} onChangeText={v => setVal('confirmPwd', v)} />
         </View>
 
         <TouchableOpacity 
@@ -153,42 +157,6 @@ export function DistributorRegisterScreen({ navigation }: any) {
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Create Account & Submit</Text>}
         </TouchableOpacity>
       </ScrollView>
-
-      {/* OTP Modal */}
-      <Modal visible={showOtpModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Verify Phone Number</Text>
-            {!otpSent ? (
-              <>
-                <Text style={styles.modalSubtitle}>We will send an OTP to {form.phone}</Text>
-                <TouchableOpacity style={styles.modalBtn} onPress={handleSendOtp}>
-                  <Text style={styles.modalBtnText}>Send OTP</Text>
-                </TouchableOpacity>
-              </>
-            ) : (
-              <>
-                <Text style={styles.modalSubtitle}>Enter the 6-digit OTP sent to your phone</Text>
-                <TextInput 
-                  style={styles.otpInput} 
-                  keyboardType="number-pad" 
-                  maxLength={6}
-                  placeholder="000000"
-                  value={otpCode}
-                  onChangeText={setOtpCode}
-                  autoFocus
-                />
-                <TouchableOpacity style={styles.modalBtn} onPress={handleVerifyOtp}>
-                  <Text style={styles.modalBtnText}>Verify OTP</Text>
-                </TouchableOpacity>
-              </>
-            )}
-            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowOtpModal(false)}>
-              <Text style={styles.modalCloseText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
     </SafeAreaView>
   );

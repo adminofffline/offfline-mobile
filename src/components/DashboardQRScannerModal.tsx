@@ -32,10 +32,12 @@ import {
   ShieldAlert,
   AlertTriangle,
   ArrowRight,
+  MapPin,
+  Navigation,
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
-
+import { useLocation } from '../context/LocationContext';
 import { extractCleanQrId, toCanonicalQrUrl, isValidQrId } from '../utils/locationProfiles';
 
 const { width } = Dimensions.get('window');
@@ -138,6 +140,15 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     message: string;
   } | null>(null);
 
+  const { requestPermission: requestLocationPermission, getCurrentPosition: refreshLocationPosition } = useLocation();
+  const [gpsErrorModalData, setGpsErrorModalData] = useState<{
+    code: string;
+    canId: string;
+    message: string;
+  } | null>(null);
+  const [isRetryingGps, setIsRetryingGps] = useState(false);
+  const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => Promise<void>) | null>(null);
+
   const cameraDevice = useCameraDevice(cameraPosition);
   const recentCodesRef = useRef<Map<string, number>>(new Map());
   const sessionScannedCodesRef = useRef<Set<string>>(new Set());
@@ -182,6 +193,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     sessionScannedCodesRef.current.clear();
     recentCodesRef.current.clear();
     setDuplicateModalData(null);
+    setGpsErrorModalData(null);
+    setIsRetryingGps(false);
     if (!hasPermission) {
       requestPermission();
     }
@@ -254,15 +267,15 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   // Process a scanned code through extractCleanQrId and onScan
   const processCode = useCallback(
     async (rawVal: string, isManual = false) => {
-      // If duplicate dialog is currently showing, ignore camera stream until user dismisses
-      if (duplicateModalData != null) return;
+      // If modal dialog is currently showing, ignore camera stream until user dismisses
+      if (duplicateModalData != null || gpsErrorModalData != null) return;
 
       const cleanCode = extractCleanQrId(rawVal) || String(rawVal).trim();
       if (!cleanCode || cleanCode.length < 1) return;
       const canonicalUrl = toCanonicalQrUrl(rawVal) || cleanCode;
 
-      // If already processed in this continuous session, immediately trigger the Already Scanned popup!
-      if (!isManual && (sessionScannedCodesRef.current.has(cleanCode) || sessionScannedUrlsRef.current.has(canonicalUrl))) {
+      // If already verified or flagged duplicate in this session, immediately trigger Already Scanned popup
+      if (!isManual && (sessionScannedCodesRef.current.has(cleanCode) || sessionScannedUrlsRef.current.has(canonicalUrl) || verifiedCanIdsRef.current.has(cleanCode))) {
         showDuplicatePopup(cleanCode);
         return;
       }
@@ -271,8 +284,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       const lastScannedTime = recentCodesRef.current.get(cleanCode) || 0;
       if (!isManual && now - lastScannedTime < 2500) return;
       recentCodesRef.current.set(cleanCode, now);
-      sessionScannedCodesRef.current.add(cleanCode);
-      sessionScannedUrlsRef.current.add(canonicalUrl);
 
       if (recentCodesRef.current.size > 50) {
         recentCodesRef.current.forEach((time, c) => {
@@ -281,91 +292,154 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       }
 
       try {
-        // In continuous camera mode, avoid repeat triggers on the exact code/URL already processed in this active session
-        if (!isManual && (
-          sessionScannedUrlsRef.current.has(canonicalUrl) ||
-          sessionScannedCodesRef.current.has(cleanCode) ||
-          verifiedCanIdsRef.current.has(cleanCode)
-        )) {
-          ReactNativeHapticFeedback.trigger('notificationWarning', { enableVibrateFallback: true });
-          setLastScannedCode(cleanCode);
-          flashHud('DUPLICATE', `⚠️ Already Scanned: ${cleanCode}`, cleanCode);
-          return;
-        }
-
-        const now = Date.now();
-        const lastScannedTime = recentCodesRef.current.get(cleanCode) || 0;
-        if (!isManual && now - lastScannedTime < 1500) {
-          return;
-        }
-        recentCodesRef.current.set(cleanCode, now);
-
-        // Immediate in-flight lock to drop concurrent frames before network response returns
-        sessionScannedUrlsRef.current.add(canonicalUrl);
-        sessionScannedCodesRef.current.add(cleanCode);
-
-        if (recentCodesRef.current.size > 50) {
-          recentCodesRef.current.forEach((time, c) => {
-            if (now - time > 10000) recentCodesRef.current.delete(c);
-          });
-        }
+        if (isProcessingRef.current && !isManual) return;
+        isProcessingRef.current = true;
 
         const result = onScan(cleanCode);
         if (result && typeof (result as any).then === 'function') {
           const res = await result;
           if (res) {
-            const isDup = Boolean(res.already_scanned || res.is_rescan || res.success === false);
+            // 1. GPS Required or Accuracy Insufficient
+            const isGpsError =
+              res.code === 'GPS_LOCATION_REQUIRED' ||
+              res.code === 'GPS_INSUFFICIENT_ACCURACY' ||
+              res.code === 'GPS_COORDINATES_REQUIRED' ||
+              res.code === 'GPS_OUT_OF_BOUNDS' ||
+              (res.success === false && /\bgps\b/i.test(res.message || ''));
+
+            if (isGpsError && res.success === false) {
+              sessionScannedCodesRef.current.delete(cleanCode);
+              sessionScannedUrlsRef.current.delete(canonicalUrl);
+              recentCodesRef.current.delete(cleanCode);
+              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+              setLastScannedCode(cleanCode);
+              flashHud('ERROR', res.message || 'GPS location required for verified scan.', cleanCode);
+              setGpsErrorModalData({
+                code: res.code || 'GPS_LOCATION_REQUIRED',
+                canId: cleanCode,
+                message: res.message || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
+              });
+              return;
+            }
+
+            // 2. Plant scan required (Distributor flow)
+            const isPlantReq = res.plant_scan_required || res.code === 'PLANT_SCAN_REQUIRED';
+            if (isPlantReq) {
+              sessionScannedCodesRef.current.delete(cleanCode);
+              sessionScannedUrlsRef.current.delete(canonicalUrl);
+              recentCodesRef.current.delete(cleanCode);
+              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+              setLastScannedCode(cleanCode);
+              flashHud('ERROR', res.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
+              return;
+            }
+
+            // 3. Genuine Duplicate Check (rescan / already scanned)
+            const isDup = Boolean(
+              res.already_scanned ||
+              res.is_rescan ||
+              res.code === 'QR_ALREADY_SCANNED' ||
+              (res.success === false && (res.message?.toLowerCase?.()?.includes('already') || res.code === 'ALREADY_SCANNED'))
+            );
+
             if (isDup) {
               const dupCode = res.can_id || cleanCode;
               sessionScannedUrlsRef.current.add(canonicalUrl);
               sessionScannedCodesRef.current.add(cleanCode);
+              sessionScannedCodesRef.current.add(dupCode);
               showDuplicatePopup(dupCode, res.message);
               return;
             }
 
+            // 4. Other failure
+            if (res.success === false) {
+              sessionScannedCodesRef.current.delete(cleanCode);
+              sessionScannedUrlsRef.current.delete(canonicalUrl);
+              recentCodesRef.current.delete(cleanCode);
+              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+              setLastScannedCode(cleanCode);
+              flashHud('ERROR', res.message || 'Scan verification failed.', cleanCode);
+              return;
+            }
+
+            // 5. Verification Success
             const canId = res.can_id || cleanCode;
             sessionScannedCodesRef.current.add(cleanCode);
             sessionScannedCodesRef.current.add(canId);
+            sessionScannedUrlsRef.current.add(canonicalUrl);
+            verifiedCanIdsRef.current.add(cleanCode);
+            verifiedCanIdsRef.current.add(canId);
             triggerScanFeedback(canId);
             flashHud('SUCCESS', `✓ Can ${canId} Verified`, canId);
           } else {
             sessionScannedCodesRef.current.add(cleanCode);
+            sessionScannedUrlsRef.current.add(canonicalUrl);
+            verifiedCanIdsRef.current.add(cleanCode);
             triggerScanFeedback(cleanCode);
             flashHud('SUCCESS', `✓ Can ${cleanCode} Verified`, cleanCode);
           }
         } else {
           sessionScannedCodesRef.current.add(cleanCode);
+          sessionScannedUrlsRef.current.add(canonicalUrl);
+          verifiedCanIdsRef.current.add(cleanCode);
           triggerScanFeedback(cleanCode);
           flashHud('SUCCESS', `✓ Can ${cleanCode} Verified`, cleanCode);
         }
       } catch (err: any) {
-        const isPlantRequired =
-          err?.response?.data?.code === 'PLANT_SCAN_REQUIRED' ||
-          err?.response?.data?.message?.toLowerCase?.()?.includes('plant scan') ||
-          err?.response?.data?.error?.toLowerCase?.()?.includes('plant scan');
+        const errCode = err?.response?.data?.code || '';
+        const errMsg = err?.response?.data?.message || err?.message || '';
+        const isGpsErr =
+          errCode === 'GPS_LOCATION_REQUIRED' ||
+          errCode === 'GPS_INSUFFICIENT_ACCURACY' ||
+          errCode === 'GPS_COORDINATES_REQUIRED' ||
+          errCode === 'GPS_OUT_OF_BOUNDS' ||
+          /\bgps\b/i.test(errMsg);
 
-        if (isPlantRequired) {
+        if (isGpsErr) {
+          sessionScannedCodesRef.current.delete(cleanCode);
+          sessionScannedUrlsRef.current.delete(canonicalUrl);
+          recentCodesRef.current.delete(cleanCode);
           ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
           setLastScannedCode(cleanCode);
-          const msg = err?.response?.data?.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.';
-          flashHud('ERROR', msg, cleanCode);
+          flashHud('ERROR', errMsg || 'GPS location required for verified scan.', cleanCode);
+          setGpsErrorModalData({
+            code: errCode || 'GPS_LOCATION_REQUIRED',
+            canId: cleanCode,
+            message: errMsg || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
+          });
+          return;
+        }
+
+        const isPlantRequired =
+          errCode === 'PLANT_SCAN_REQUIRED' ||
+          errMsg.toLowerCase().includes('plant scan');
+
+        if (isPlantRequired) {
+          sessionScannedCodesRef.current.delete(cleanCode);
+          sessionScannedUrlsRef.current.delete(canonicalUrl);
+          recentCodesRef.current.delete(cleanCode);
+          ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+          setLastScannedCode(cleanCode);
+          flashHud('ERROR', errMsg || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
           return;
         }
 
         const isDup =
           err?.response?.status === 409 ||
           err?.response?.data?.already_scanned ||
-          err?.response?.data?.code === 'QR_ALREADY_SCANNED' ||
-          err?.response?.data?.message?.toLowerCase?.()?.includes('already');
+          errCode === 'QR_ALREADY_SCANNED' ||
+          errMsg.toLowerCase().includes('already');
 
         if (isDup) {
           sessionScannedUrlsRef.current.add(canonicalUrl);
           sessionScannedCodesRef.current.add(cleanCode);
-          showDuplicatePopup(cleanCode, err?.response?.data?.message);
+          showDuplicatePopup(cleanCode, errMsg);
         } else {
-          sessionScannedCodesRef.current.add(cleanCode);
-          triggerScanFeedback(cleanCode);
-          flashHud('SUCCESS', `✓ Can ${cleanCode} Recorded`, cleanCode);
+          sessionScannedCodesRef.current.delete(cleanCode);
+          sessionScannedUrlsRef.current.delete(canonicalUrl);
+          recentCodesRef.current.delete(cleanCode);
+          ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+          flashHud('ERROR', errMsg || 'Scan verification failed', cleanCode);
         }
       } finally {
         setTimeout(() => {
@@ -373,8 +447,38 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         }, 750);
       }
     },
-    [duplicateModalData, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
+    [duplicateModalData, gpsErrorModalData, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
   );
+
+  processCodeRef.current = processCode;
+
+  const handleRetryGps = useCallback(async () => {
+    try {
+      setIsRetryingGps(true);
+      ReactNativeHapticFeedback.trigger('impactMedium', { enableVibrateFallback: true });
+      const granted = await requestLocationPermission();
+      if (!granted) {
+        setIsRetryingGps(false);
+        Linking.openSettings().catch(() => {});
+        return;
+      }
+      const coords = await refreshLocationPosition();
+      setIsRetryingGps(false);
+      const pendingCode = gpsErrorModalData?.canId;
+      setGpsErrorModalData(null);
+      if (coords && pendingCode && processCodeRef.current) {
+        processCodeRef.current(pendingCode, true);
+      }
+    } catch (e) {
+      setIsRetryingGps(false);
+      setGpsErrorModalData(null);
+    }
+  }, [requestLocationPermission, refreshLocationPosition, gpsErrorModalData]);
+
+  const handleDismissGpsModal = useCallback(() => {
+    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
+    setGpsErrorModalData(null);
+  }, []);
 
   // VisionCamera code scanner strictly for physical QR codes inside the scanning reticle
   const codeScanner = useCodeScanner({
@@ -784,6 +888,59 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                   activeOpacity={0.82}
                 >
                   <Text style={styles.duplicateDismissButtonText}>Done Scanning</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* ── 5. PROMINENT GPS LOCATION REQUIRED POPUP MODAL ── */}
+        {gpsErrorModalData && (
+          <View style={styles.duplicateModalBackdrop}>
+            <View style={[styles.duplicateModalCard, styles.gpsModalCard]}>
+              <View style={[styles.duplicateIconSquircle, styles.gpsIconSquircle]}>
+                <MapPin size={34} color="#00E5FF" strokeWidth={2.4} />
+              </View>
+
+              <Text style={[styles.duplicateModalHeader, styles.gpsModalHeader]}>
+                {gpsErrorModalData.code === 'GPS_INSUFFICIENT_ACCURACY'
+                  ? 'High-Accuracy GPS Required'
+                  : 'Location Access Required'}
+              </Text>
+
+              {gpsErrorModalData.canId ? (
+                <View style={[styles.duplicateCodePill, styles.gpsCodePill]}>
+                  <QrCode size={13} color="#00E5FF" />
+                  <Text style={[styles.duplicateCodePillText, styles.gpsCodePillText]} numberOfLines={1}>
+                    {gpsErrorModalData.canId}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Text style={styles.duplicateModalBodyText}>
+                {gpsErrorModalData.message ||
+                  'Real-time GPS location lock is required to verify physical scanning and prevent fraud. Please enable location permissions and high-accuracy GPS.'}
+              </Text>
+
+              <View style={styles.duplicateActionsRow}>
+                <TouchableOpacity
+                  style={[styles.duplicateScanNextButton, styles.gpsRetryButton]}
+                  onPress={handleRetryGps}
+                  activeOpacity={0.82}
+                  disabled={isRetryingGps}
+                >
+                  <Navigation size={16} color="#FFFFFF" strokeWidth={2.4} />
+                  <Text style={styles.duplicateScanNextButtonText}>
+                    {isRetryingGps ? 'Acquiring GPS...' : 'Grant Access & Retry'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.duplicateDismissButton}
+                  onPress={handleDismissGpsModal}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.duplicateDismissButtonText}>Dismiss</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1348,6 +1505,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#E2E8F0',
     letterSpacing: -0.1,
+  },
+  // ── GPS Location Required Modal Styles ──
+  gpsModalCard: {
+    borderColor: 'rgba(0, 229, 255, 0.45)',
+    shadowColor: '#00E5FF',
+    shadowOpacity: 0.35,
+  },
+  gpsIconSquircle: {
+    backgroundColor: 'rgba(0, 229, 255, 0.12)',
+    borderColor: 'rgba(0, 229, 255, 0.35)',
+  },
+  gpsModalHeader: {
+    color: '#00E5FF',
+  },
+  gpsCodePill: {
+    backgroundColor: 'rgba(0, 229, 255, 0.1)',
+    borderColor: 'rgba(0, 229, 255, 0.25)',
+  },
+  gpsCodePillText: {
+    color: '#38BDF8',
+  },
+  gpsRetryButton: {
+    backgroundColor: '#0284C7',
+    shadowColor: '#0284C7',
   },
 });
 

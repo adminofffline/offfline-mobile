@@ -43,6 +43,9 @@ export const DistributorProfileModal: React.FC<DistributorProfileModalProps> = (
   const [deliveryCapacity, setDeliveryCapacity] = useState(
     user?.distributor_profile?.delivery_capacity ? `${user.distributor_profile.delivery_capacity} cans/day` : ''
   );
+  const [upiId, setUpiId] = useState(
+    (user as any)?.upi_id || (user as any)?.upiId || (user as any)?.distributor_profile?.upi_id || ''
+  );
   const [bankAccount, setBankAccount] = useState(
     user?.distributor_profile?.account_no || ''
   );
@@ -54,10 +57,17 @@ export const DistributorProfileModal: React.FC<DistributorProfileModalProps> = (
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const handleSave = async () => {
+    const cleanUpi = upiId.trim();
+    if (cleanUpi && !/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(cleanUpi)) {
+      setStatusMessage('Please enter a valid UPI ID (e.g. name@okhdfcbank)');
+      return;
+    }
     setIsSaving(true);
     setStatusMessage(null);
     try {
       await updateProfile({
+        upi_id: cleanUpi,
+        upiId: cleanUpi,
         companyName,
         organization: companyName,
         fullName: ownerName,
@@ -159,7 +169,20 @@ export const DistributorProfileModal: React.FC<DistributorProfileModalProps> = (
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>SETTLEMENT BANK ACCOUNT / UPI ID</Text>
+                <Text style={styles.label}>SETTLEMENT UPI ID</Text>
+                <TextInput
+                  style={[styles.input, { fontFamily: 'monospace' }]}
+                  value={upiId}
+                  onChangeText={setUpiId}
+                  placeholder="name@okhdfcbank"
+                  placeholderTextColor={COLORS.slate400}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.label}>SETTLEMENT BANK ACCOUNT NUMBER</Text>
                 <TextInput
                   style={[styles.input, { fontFamily: 'monospace' }]}
                   value={bankAccount}

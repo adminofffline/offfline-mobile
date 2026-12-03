@@ -11,7 +11,7 @@ interface LocationContextType {
   error: string | null;
   requestPermission: () => Promise<boolean>;
   getCurrentPosition: () => Promise<GpsCoordinates | null>;
-  getLocationSnapshot: () => GpsCoordinates;
+  getLocationSnapshot: () => GpsCoordinates | null;
 }
 
 const LocationContext = createContext<LocationContextType>({} as LocationContextType);
@@ -22,62 +22,15 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isAcquiring, setIsAcquiring] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Cached memory reference for 0ms instantaneous lookup
-  const lastKnownLocationRef = useRef<GpsCoordinates>({
-    latitude: CONFIG.DEFAULT_LOCATION.latitude,
-    longitude: CONFIG.DEFAULT_LOCATION.longitude,
-    accuracy: CONFIG.DEFAULT_LOCATION.accuracy,
-    timestamp: Date.now(),
-  });
+  // Authenticated real-time GPS memory reference (null until genuine fix is acquired)
+  const lastKnownLocationRef = useRef<GpsCoordinates | null>(null);
 
-  const getLocationSnapshot = useCallback((): GpsCoordinates => {
+  const getLocationSnapshot = useCallback((): GpsCoordinates | null => {
     return lastKnownLocationRef.current;
   }, []);
 
-  const requestPermission = useCallback(async (): Promise<boolean> => {
-    try {
-      if (Platform.OS === 'ios') {
-        const auth = await Geolocation.requestAuthorization('whenInUse');
-        if (auth === 'granted') {
-          setPermissionStatus('granted');
-          setError(null);
-          await getCurrentPosition();
-          return true;
-        } else {
-          setPermissionStatus('denied');
-          setError('Location permission is required for verifiable water bottling & delivery scans.');
-          return false;
-        }
-      } else {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-          {
-            title: 'Offfline Location Verification',
-            message: 'Offfline requires GPS access to cryptographically verify water bottle distribution.',
-            buttonPositive: 'Grant Access',
-            buttonNegative: 'Cancel',
-          }
-        );
-
-        if (granted === PermissionsAndroid.RESULTS.GRANTED) {
-          setPermissionStatus('granted');
-          setError(null);
-          await getCurrentPosition();
-          return true;
-        } else {
-          setPermissionStatus('denied');
-          setError('Location permission is required for verifiable water bottling & delivery scans.');
-          return false;
-        }
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to request location permission.');
-      return false;
-    }
-  }, []);
-
   const getCurrentPosition = useCallback(async (): Promise<GpsCoordinates | null> => {
-    // If we have fresh cached location within last 60 seconds, return immediately (0ms delay)
+    // If we have fresh genuine cached location within last 60 seconds, return immediately
     const now = Date.now();
     if (location && now - (location.timestamp || 0) < 60000) {
       return location;
@@ -87,13 +40,47 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     setIsAcquiring(true);
+
+    // Fast path: accept a recent network/cached fix (<= 2 min old) in well under a second
+    const quick = await new Promise<GpsCoordinates | null>((resolve) => {
+      Geolocation.getCurrentPosition(
+        (position) => {
+          const acc = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
+          if (acc > 200) return resolve(null);
+          resolve({
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: acc,
+            timestamp: position.timestamp || Date.now(),
+          });
+        },
+        () => resolve(null),
+        { enableHighAccuracy: false, timeout: 2500, maximumAge: 120000 }
+      );
+    });
+    if (quick) {
+      lastKnownLocationRef.current = quick;
+      setLocation(quick);
+      setError(null);
+      setIsAcquiring(false);
+      return quick;
+    }
+
     return new Promise((resolve) => {
       Geolocation.getCurrentPosition(
         (position) => {
+          const accuracy = typeof position.coords.accuracy === 'number' ? position.coords.accuracy : 999;
+          if (accuracy > 200) {
+            setIsAcquiring(false);
+            setError(`GPS accuracy is insufficient (±${Math.round(accuracy)}m). High-accuracy satellite lock required.`);
+            resolve(null);
+            return;
+          }
+
           const coords: GpsCoordinates = {
             latitude: position.coords.latitude,
             longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy || 5,
+            accuracy,
             timestamp: position.timestamp || Date.now(),
           };
           lastKnownLocationRef.current = coords;
@@ -103,54 +90,111 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           resolve(coords);
         },
         (err) => {
-          const fallback = lastKnownLocationRef.current;
-          setLocation(fallback);
           setIsAcquiring(false);
-          resolve(fallback);
+          setError(`GPS Unavailable (${err.message || 'Timeout'}). Please ensure location services are enabled.`);
+          resolve(null);
         },
-        { enableHighAccuracy: false, timeout: 3000, maximumAge: 30000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
       );
     });
   }, [location]);
 
+  const requestPermission = useCallback(async (): Promise<boolean> => {
+    try {
+      if (Platform.OS === 'ios') {
+        const auth = await Geolocation.requestAuthorization('whenInUse');
+        if (auth === 'granted') {
+          setPermissionStatus('granted');
+          setError(null);
+          const pos = await getCurrentPosition();
+          return Boolean(pos);
+        } else {
+          setPermissionStatus('denied');
+          setLocation(null);
+          lastKnownLocationRef.current = null;
+          setError('Location permission is denied. Offfline requires GPS access to cryptographically verify scans.');
+          return false;
+        }
+      } else {
+        const granted = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+          {
+            title: 'Offfline Location Verification',
+            message: 'Offfline requires real GPS access to cryptographically verify water bottle distribution.',
+            buttonPositive: 'Grant Access',
+            buttonNegative: 'Cancel',
+          }
+        );
+
+        if (granted === PermissionsAndroid.RESULTS.GRANTED) {
+          setPermissionStatus('granted');
+          setError(null);
+          const pos = await getCurrentPosition();
+          return Boolean(pos);
+        } else {
+          setPermissionStatus('denied');
+          setLocation(null);
+          lastKnownLocationRef.current = null;
+          setError('Location permission is denied. Offfline requires GPS access to cryptographically verify scans.');
+          return false;
+        }
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to request location permission.');
+      return false;
+    }
+  }, [getCurrentPosition]);
+
+  // Detect existing permission once on mount
   useEffect(() => {
-    let watchId: number | null = null;
     (async () => {
       try {
         if (Platform.OS === 'android') {
           const check = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
-          if (check) {
-            setPermissionStatus('granted');
-          } else {
-            setPermissionStatus('prompt');
-          }
+          setPermissionStatus(check ? 'granted' : 'prompt');
         } else {
-          setPermissionStatus('granted');
+          const auth = await Geolocation.requestAuthorization('whenInUse');
+          setPermissionStatus(auth === 'granted' ? 'granted' : 'prompt');
         }
+      } catch (e) {}
+    })();
+  }, []);
 
-        // Initialize fast position
+  // Start (or restart) the background GPS watch as soon as permission is granted,
+  // so a fix is already cached by the time the first QR is scanned.
+  useEffect(() => {
+    if (permissionStatus !== 'granted') return;
+    let watchId: number | null = null;
+    (async () => {
+      try {
+        // Prime the cache immediately with a quick fix
         Geolocation.getCurrentPosition(
           (pos) => {
+            const accuracy = typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : 999;
+            if (accuracy > 200) return;
             const coords: GpsCoordinates = {
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
-              accuracy: pos.coords.accuracy || 5,
+              accuracy,
               timestamp: pos.timestamp || Date.now(),
             };
             lastKnownLocationRef.current = coords;
             setLocation(coords);
           },
           () => {},
-          { enableHighAccuracy: false, timeout: 4000, maximumAge: 60000 }
+          { enableHighAccuracy: false, timeout: 4000, maximumAge: 120000 }
         );
 
-        // Keep position warm in background with low battery impact & distance thresholding
+        // Keep position warm in background with distance thresholding
         watchId = Geolocation.watchPosition(
           (pos) => {
+            const accuracy = typeof pos.coords.accuracy === 'number' ? pos.coords.accuracy : 999;
+            if (accuracy > 200) return;
+
             const coords: GpsCoordinates = {
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
-              accuracy: pos.coords.accuracy || 5,
+              accuracy,
               timestamp: pos.timestamp || Date.now(),
             };
             const prev = lastKnownLocationRef.current;
@@ -167,7 +211,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           },
           () => {},
-          { distanceFilter: 30, interval: 30000, fastestInterval: 15000, enableHighAccuracy: false }
+          { distanceFilter: 30, interval: 30000, fastestInterval: 15000, enableHighAccuracy: true }
         );
       } catch (e) {}
     })();
@@ -177,7 +221,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         Geolocation.clearWatch(watchId);
       }
     };
-  }, []);
+  }, [permissionStatus]);
 
   const contextValue = React.useMemo(
     () => ({

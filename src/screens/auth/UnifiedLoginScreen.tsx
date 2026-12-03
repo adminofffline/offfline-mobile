@@ -18,7 +18,6 @@ import {
   Lock,
   Phone,
   AlertCircle,
-  Zap,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
@@ -31,7 +30,7 @@ interface UnifiedLoginScreenProps {
 }
 
 export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigation }) => {
-  const { signIn, demoLogin } = useAuth();
+  const { signIn } = useAuth();
 
   const [selectedRole, setSelectedRole] = useState<'WATER_PLANT' | 'DISTRIBUTOR'>('WATER_PLANT');
   const [phoneOrEmail, setPhoneOrEmail] = useState('');
@@ -57,22 +56,6 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
       const res = await signIn(phoneOrEmail, password, selectedRole);
       if (!res.success) {
         setErrorMessage(res.message || 'Login failed. Please check your credentials.');
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async (role: 'WATER_PLANT' | 'DISTRIBUTOR') => {
-    if (isLoading) return;
-    setIsLoading(true);
-    setErrorMessage(null);
-    setSelectedRole(role);
-
-    try {
-      const res = await demoLogin(role);
-      if (!res.success) {
-        setErrorMessage(res.message || 'Demo login failed');
       }
     } finally {
       setIsLoading(false);
@@ -230,39 +213,6 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
               rightIcon={<ArrowRight size={15} color={COLORS.white} />}
               style={{ marginTop: 4 }}
             />
-
-            {/* 1-Click Demo Login */}
-            <View style={styles.demoSection}>
-              <View style={styles.demoDividerRow}>
-                <View style={styles.demoDivider} />
-                <Text style={styles.demoDividerText}>OR 1-CLICK DEMO LOGIN</Text>
-                <View style={styles.demoDivider} />
-              </View>
-
-              <View style={styles.demoButtonsRow}>
-                <NativePressable
-                  style={[styles.demoBtn, styles.demoBtnPlant]}
-                  onPress={() => handleDemoLogin('WATER_PLANT')}
-                  disabled={isLoading}
-                  haptic="impactLight"
-                  scaleActive={0.96}
-                >
-                  <Zap size={12} color={COLORS.plantAccent} />
-                  <Text style={styles.demoBtnTextPlant}>Demo Plant</Text>
-                </NativePressable>
-
-                <NativePressable
-                  style={[styles.demoBtn, styles.demoBtnDistributor]}
-                  onPress={() => handleDemoLogin('DISTRIBUTOR')}
-                  disabled={isLoading}
-                  haptic="impactLight"
-                  scaleActive={0.96}
-                >
-                  <Zap size={12} color={COLORS.distributorAccent} />
-                  <Text style={styles.demoBtnTextDistributor}>Demo Distributor</Text>
-                </NativePressable>
-              </View>
-            </View>
 
             {/* Registration Link */}
             <View style={styles.registerPrompt}>
@@ -438,59 +388,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 4,
-  },
-  demoSection: {
-    marginTop: 16,
-  },
-  demoDividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  demoDivider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#EAE6DF',
-  },
-  demoDividerText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#94A3B8',
-    paddingHorizontal: 10,
-    letterSpacing: 0.6,
-  },
-  demoButtonsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  demoBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 9.5,
-    minHeight: 40,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 5,
-  },
-  demoBtnPlant: {
-    backgroundColor: '#ECF7F2',
-    borderColor: '#A7F3D0',
-  },
-  demoBtnDistributor: {
-    backgroundColor: '#FAF7F2',
-    borderColor: '#E6D7C3',
-  },
-  demoBtnTextPlant: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#056B4A',
-  },
-  demoBtnTextDistributor: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: '#111C24',
   },
   registerPrompt: {
     flexDirection: 'row',

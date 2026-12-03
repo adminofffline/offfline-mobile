@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { CONFIG } from '../constants/config';
 import { SecureStorage } from '../utils/secureStorage';
+import { deviceHeaders } from '../utils/deviceContext';
 
 export const api = axios.create({
   baseURL: CONFIG.API_BASE_URL,
@@ -8,6 +9,7 @@ export const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Client-Platform': 'offfline-mobile',
   },
 });
 
@@ -21,14 +23,15 @@ api.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
     try {
       const token = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      } else {
-        config.headers.Authorization = 'Bearer dev_token_bypass_water_plant';
-      }
-    } catch (e) {
-      config.headers.Authorization = 'Bearer dev_token_bypass_water_plant';
-    }
+      // No token → no Authorization header. A shared "dev bypass" token used to be
+      // sent here, which on a dev server signed the phone in as an arbitrary plant.
+      if (token) config.headers.Authorization = `Bearer ${token}`;
+    } catch (e) {}
+    try {
+      // Operator device details, shown only on this plant's own web dashboard.
+      const extra = await deviceHeaders();
+      Object.entries(extra).forEach(([k, v]) => config.headers.set(k, v));
+    } catch (e) {}
     return config;
   },
   (error) => Promise.reject(error)
@@ -85,9 +88,11 @@ api.interceptors.response.use(
       }
 
       try {
-        const refreshResponse = await axios.post(`${CONFIG.API_BASE_URL}/auth/refresh-token`, {
-          refresh_token: refreshToken,
-        });
+        const refreshResponse = await axios.post(
+          `${CONFIG.API_BASE_URL}/auth/refresh-token`,
+          { refresh_token: refreshToken },
+          { headers: await deviceHeaders().catch(() => ({})) }
+        );
 
         const newToken = refreshResponse.data?.token;
         if (newToken) {

@@ -30,7 +30,7 @@ export interface User {
   dailyOutput?: string;
   logoUrl?: string;
   avatar?: string;
-  status?: 'Pending' | 'Approved' | 'Rejected';
+  status?: 'Pending' | 'Pending Approval' | 'Approved' | 'Rejected';
   rejectionReason?: string;
   plant_profile?: {
     plant_name?: string;

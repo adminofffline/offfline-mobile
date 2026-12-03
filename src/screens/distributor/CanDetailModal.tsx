@@ -92,7 +92,7 @@ export const CanDetailModal: React.FC<CanDetailModalProps> = ({
               <View style={styles.metaRow}>
                 <Navigation size={14} color={COLORS.slate500} />
                 <Text style={[styles.metaText, { fontFamily: 'monospace' }]}>
-                  {scan.gpsCoords || '13.0827° N, 80.2707° E'}
+                  {scan.gpsCoords || 'GPS coordinates not recorded'}
                 </Text>
               </View>
             </View>

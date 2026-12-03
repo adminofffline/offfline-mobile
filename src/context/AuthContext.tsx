@@ -10,7 +10,6 @@ interface AuthContextType {
   role: UserRole | null;
   loading: boolean;
   signIn: (phoneOrEmail: string, password: string, selectedRole?: string) => Promise<{ success: boolean; message?: string }>;
-  demoLogin: (role: 'WATER_PLANT' | 'DISTRIBUTOR') => Promise<{ success: boolean; message?: string }>;
   signOut: () => Promise<void>;
   updateProfile: (data: any) => Promise<boolean>;
   refreshProfile: () => Promise<void>;
@@ -104,7 +103,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const payload: any = { password };
       if (phoneOrEmail.includes('@')) {
-        payload.email = phoneOrEmail.trim().toLowerCase();
+        payload.email = phoneOrEmail.trim(); // case-sensitive: sent exactly as typed
       } else {
         payload.phone = phoneOrEmail.trim();
       }
@@ -142,47 +141,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const demoLogin = useCallback(async (targetRole: 'WATER_PLANT' | 'DISTRIBUTOR') => {
-    if (isAuthenticatingRef.current) {
-      return { success: false, message: 'Authentication in progress...' };
-    }
-    isAuthenticatingRef.current = true;
-
-    try {
-      const demoEmail = targetRole === 'WATER_PLANT' ? 'plant.dpi1@offfline.in' : 'distributor@bluedart.com';
-      const demoPass = 'password123';
-
-      // 1. Direct login with production demo credentials
-      const directRes = await signIn(demoEmail, demoPass, targetRole);
-      if (directRes.success) {
-        return { success: true };
-      }
-
-      // 2. Fallback to /auth/demo-login endpoint
-      const res = await authApi.demoLogin(targetRole);
-      if (res.data?.token && res.data?.user) {
-        const u = res.data.user;
-        const normalized = normalizeRole(u.role || targetRole);
-
-        await SecureStorage.setToken(res.data.token);
-        if (res.data.refreshToken || res.data.refresh_token) {
-          await SecureStorage.setRefreshToken(res.data.refreshToken || res.data.refresh_token);
-        }
-        await SecureStorage.setUser(u);
-
-        setToken(res.data.token);
-        setUser(u);
-        setRole(normalized);
-        return { success: true };
-      }
-      return { success: false, message: 'Demo login failed' };
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Demo login failed';
-      return { success: false, message: msg };
-    } finally {
-      isAuthenticatingRef.current = false;
-    }
-  }, [signIn]);
 
   const updateProfile = useCallback(async (data: any): Promise<boolean> => {
     try {
@@ -217,12 +175,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       role,
       loading,
       signIn,
-      demoLogin,
       signOut,
       updateProfile,
       refreshProfile,
     }),
-    [user, token, role, loading, signIn, demoLogin, signOut, updateProfile, refreshProfile]
+    [user, token, role, loading, signIn, signOut, updateProfile, refreshProfile]
   );
 
   return (

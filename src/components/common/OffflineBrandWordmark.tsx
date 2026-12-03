@@ -1,5 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native';
+import { View, Text, Image, StyleSheet, StyleProp, ViewStyle, TextStyle } from 'react-native';
+
+const LOGO = require('../../../assets/branding/offfline-logo.png');
+const LOGO_WHITE = require('../../../assets/branding/offfline-logo-white.png');
+const LOGO_ASPECT = 764 / 195; // source image width / height
+
+const LOGO_HEIGHT = { sm: 20, md: 24, lg: 30, xl: 36 } as const;
 
 export interface OffflineBrandWordmarkProps {
   pageTitle?: string;
@@ -23,30 +29,14 @@ export const OffflineBrandWordmark: React.FC<OffflineBrandWordmarkProps> = ({
   const getSizeStyles = () => {
     switch (size) {
       case 'sm':
-        return {
-          main: styles.mainSm,
-          tld: styles.tldSm,
-          pageTitle: styles.pageTitleSm,
-        };
+        return { pageTitle: styles.pageTitleSm };
       case 'lg':
-        return {
-          main: styles.mainLg,
-          tld: styles.tldLg,
-          pageTitle: styles.pageTitleLg,
-        };
+        return { pageTitle: styles.pageTitleLg };
       case 'xl':
-        return {
-          main: styles.mainXl,
-          tld: styles.tldXl,
-          pageTitle: styles.pageTitleXl,
-        };
+        return { pageTitle: styles.pageTitleXl };
       case 'md':
       default:
-        return {
-          main: styles.mainMd,
-          tld: styles.tldMd,
-          pageTitle: styles.pageTitleMd,
-        };
+        return { pageTitle: styles.pageTitleMd };
     }
   };
 
@@ -61,18 +51,13 @@ export const OffflineBrandWordmark: React.FC<OffflineBrandWordmarkProps> = ({
         style,
       ]}
     >
-      <View style={styles.wordmarkRow}>
-        <Text
-          style={[
-            styles.wordmarkMain,
-            s.main,
-            isDark && styles.wordmarkMainDark,
-          ]}
-        >
-          offfline
-        </Text>
-        <Text style={[styles.wordmarkTld, s.tld]}>.in</Text>
-      </View>
+      <Image
+        source={isDark ? LOGO_WHITE : LOGO}
+        style={{ height: LOGO_HEIGHT[size], width: LOGO_HEIGHT[size] * LOGO_ASPECT }}
+        resizeMode="contain"
+        accessibilityRole="image"
+        accessibilityLabel="Offfline"
+      />
       {pageTitle ? (
         <Text
           style={[
@@ -101,78 +86,29 @@ const styles = StyleSheet.create({
   alignRight: {
     alignItems: 'flex-end',
   },
-  wordmarkRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  wordmarkMain: {
-    fontWeight: '900',
-    color: '#0F172A',
-    includeFontPadding: false,
-  },
-  wordmarkMainDark: {
-    color: '#FFFFFF',
-  },
-  wordmarkTld: {
-    fontWeight: '800',
-    color: '#C5A880', // Signature Offfline Gold/Tan Accent
-    includeFontPadding: false,
-  },
   pageTitle: {
     fontWeight: '700',
     color: '#64748B',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
-    marginTop: 2,
+    marginTop: 4,
     includeFontPadding: false,
   },
   pageTitleDark: {
     color: '#94A3B8',
   },
   // Sizes
-  mainSm: {
-    fontSize: 15,
-    letterSpacing: -0.4,
-  },
-  tldSm: {
-    fontSize: 15,
-    letterSpacing: -0.2,
-  },
   pageTitleSm: {
     fontSize: 9,
     marginTop: 1,
-  },
-  mainMd: {
-    fontSize: 19,
-    letterSpacing: -0.5,
-  },
-  tldMd: {
-    fontSize: 19,
-    letterSpacing: -0.3,
   },
   pageTitleMd: {
     fontSize: 10,
     marginTop: 1.5,
   },
-  mainLg: {
-    fontSize: 23,
-    letterSpacing: -0.7,
-  },
-  tldLg: {
-    fontSize: 23,
-    letterSpacing: -0.35,
-  },
   pageTitleLg: {
     fontSize: 11.5,
     marginTop: 2,
-  },
-  mainXl: {
-    fontSize: 28,
-    letterSpacing: -0.9,
-  },
-  tldXl: {
-    fontSize: 28,
-    letterSpacing: -0.45,
   },
   pageTitleXl: {
     fontSize: 13,

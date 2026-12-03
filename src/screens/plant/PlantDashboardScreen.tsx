@@ -57,7 +57,7 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl, resolveLocationGps, resolveLocationIp } from '../../utils/locationProfiles';
+import { extractCleanQrId, toCanonicalQrUrl, CHENNAI_ZONE_LABELS } from '../../utils/locationProfiles';
 import { plantApi } from '../../api/plant';
 import { brandApi } from '../../api/brand';
 import { adminApi } from '../../api/admin';
@@ -478,18 +478,7 @@ function formatDynamicScanTime(rawDate?: string | number | Date): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ', ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-const CHENNAI_ZONES = [
-  'All Chennai Plant Facilities',
-  'Park Town (600003)',
-  'Kilpauk (600010)',
-  'Egmore (600008)',
-  'Anna Road (600002)',
-  'DPI (600006)',
-  'T. Nagar (600017)',
-  'Anna Nagar (600040)',
-  'Adyar (600020)',
-  'Velachery (600042)',
-];
+const CHENNAI_ZONES = ['All Chennai Plant Facilities', ...CHENNAI_ZONE_LABELS];
 
 const ZonePickerItem = React.memo(({
   zone,
@@ -893,7 +882,7 @@ const PlantDateSettlementGroupCard = React.memo(({
 
 export function PlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
-  const { getLocationSnapshot } = useLocation();
+  const { getLocationSnapshot, getCurrentPosition, requestPermission } = useLocation();
   const currentUser = user;
   const isScanningRef = useRef(false);
   const scannedQrSetRef = useRef<Set<string>>(new Set());
@@ -1148,7 +1137,11 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         if (isDemoCampaign(campTitle, campBrand, campId)) return;
 
-        if (!seenIds.has(campId) && !seenTitles.has(lowTitle) && campTitle) {
+        // Only campaigns this plant has actually bottled for. Allocated campaigns already come
+        // from /plant/requests; anything else here may be another plant's campaign, and
+        // listing it made scans go out under that campaign ("allocated to plant …").
+        const scannedHere = (scanCountsByCampId.get(campId) || 0) > 0;
+        if (scannedHere && !seenIds.has(campId) && !seenTitles.has(lowTitle) && campTitle) {
           const totalTarget = Number(camp.target_sticker_count || camp.totalNum || 5000);
           const matchingScanCount = Math.max(
             scanCountsByCampId.get(campId) || 0,
@@ -1266,7 +1259,6 @@ export function PlantDashboardScreen({ navigation }: any) {
           : todayDateStr;
         const formattedTime = formatDynamicScanTime(rawDate);
         const loc = s.location_name || s.locationTitle || s.location || (s.plant_name || currentUser?.companyName || 'Kilpauk Bottling Facility');
-        const resolvedGps = resolveLocationGps(loc);
 
         const sCampId = String(s.campaign_id || s.campaignId || s.campaign || '').trim();
         const matchedCamp = (sCampId && campaignMap.get(sCampId)) || 
@@ -1284,6 +1276,9 @@ export function PlantDashboardScreen({ navigation }: any) {
           'Offfline Verified'
         );
 
+        const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
+                            (s.latitude && s.longitude && !isNaN(Number(s.latitude)) && !isNaN(Number(s.longitude)));
+
         return {
           id: String(s.qr_id || s.qr_code || s.can_id || s.id || `CAN_${idx + 1}`),
           campaignId: sCampId || matchedCamp?.id || (mappedOrders[0]?.id ? String(mappedOrders[0].id) : ''),
@@ -1294,7 +1289,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           deliveryDate: formattedDate,
           deliveryTime: formattedTime,
           locationTitle: loc,
-          gpsCoords: s.latitude && s.longitude ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`,
+          gpsCoords: hasValidGps ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : 'GPS coordinates not recorded',
           ipAddress: String(s.ipAddress || s.ip || '127.0.0.1 (Local Node)'),
           settlementStatus: 'SETTLED',
         };
@@ -1380,7 +1375,6 @@ export function PlantDashboardScreen({ navigation }: any) {
         };
         return updated;
       } else {
-        const resolvedGps = resolveLocationGps(targetLoc);
         const newRecord: SettlementRecord = {
           id: `SET_LIVE_${orderId.slice(-4)}_${Date.now().toString().slice(-4)}`,
           campaignTitle: targetCampTitle,
@@ -1390,7 +1384,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           deliveryDate: todayStr,
           deliveryTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           locationTitle: `${targetLoc} Bottling Facility`,
-          gpsCoords: `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`,
+          gpsCoords: 'GPS coordinates not recorded',
           ipAddress: '127.0.0.1 (Local Node)',
           settlementStatus: 'SETTLED',
         };
@@ -1440,22 +1434,42 @@ export function PlantDashboardScreen({ navigation }: any) {
             message: 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
           };
         }
-        scannedQrSetRef.current.add(cleanQr);
+        let snapshotLoc = getLocationSnapshot();
+        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
+          snapshotLoc = await getCurrentPosition();
+        }
 
-        const snapshotLoc = getLocationSnapshot();
-        const coords = snapshotLoc
-          ? { latitude: snapshotLoc.latitude, longitude: snapshotLoc.longitude, accuracy: snapshotLoc.accuracy }
-          : resolveLocationGps(activeCamp?.location || currentLocationDisplay);
+        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
+          scannedQrSetRef.current.delete(cleanQr);
+          triggerToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified bottling.');
+          return {
+            success: false,
+            code: 'GPS_LOCATION_REQUIRED',
+            message: 'Real-time GPS location lock is required to verify physical bottling. Please ensure location permission and GPS are enabled.',
+          };
+        }
+
+        if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
+          scannedQrSetRef.current.delete(cleanQr);
+          triggerToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          return {
+            success: false,
+            code: 'GPS_INSUFFICIENT_ACCURACY',
+            message: `GPS accuracy is insufficient (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`,
+          };
+        }
+
+        scannedQrSetRef.current.add(cleanQr);
 
         const scanPayload: any = {
           qr_id: cleanQr,
           campaign_id: activeCamp?.id || undefined,
-          plant_id: activeCamp?.plant_id || (currentUser as any)?.plant_id || currentUser?._id || 'PLANT_CH_01',
+          // No plant_id: the server takes the plant from the signed-in account.
           plant_name: (activeCamp as any)?.plant_name || plantProfileName || currentUser?.fullName || 'Water Plant Facility',
           location_name: activeCamp?.location || currentLocationDisplay,
-          latitude: coords.latitude || 13.0827,
-          longitude: coords.longitude || 80.2707,
-          accuracy: coords.accuracy || 5.0,
+          latitude: snapshotLoc.latitude,
+          longitude: snapshotLoc.longitude,
+          accuracy: snapshotLoc.accuracy,
         };
 
         let serverRes: any = null;
@@ -1463,7 +1477,8 @@ export function PlantDashboardScreen({ navigation }: any) {
           serverRes = await plantApi.scanQr(scanPayload);
         } catch (apiErr: any) {
           // If campaign mismatch or 400, retry without forcing campaign_id so backend matches authentic campaign
-          if (apiErr?.response?.data?.code === 'CAMPAIGN_MISMATCH' || (apiErr?.response?.status === 400 && scanPayload.campaign_id)) {
+          const errCode = apiErr?.response?.data?.code;
+          if ((errCode === 'CAMPAIGN_MISMATCH' || errCode === 'PLANT_MISMATCH') && scanPayload.campaign_id) {
             try {
               const fallbackPayload = { ...scanPayload };
               delete fallbackPayload.campaign_id;
@@ -1485,7 +1500,11 @@ export function PlantDashboardScreen({ navigation }: any) {
                   message: retryErr?.response?.data?.message || 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
                 };
               }
-              return { success: false, message: retryErr?.message };
+              // Allow retry on non-duplicate errors (e.g. out of bounds / network error)
+              scannedQrSetRef.current.delete(cleanQr);
+              const errMsg = retryErr?.response?.data?.message || retryErr?.message || 'Scan verification failed';
+              triggerToast(`❌ ${errMsg}`);
+              return { success: false, message: errMsg };
             }
           } else {
             const isDup =
@@ -1504,7 +1523,11 @@ export function PlantDashboardScreen({ navigation }: any) {
                 message: apiErr?.response?.data?.message || 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
               };
             }
-            return { success: false, message: apiErr?.message };
+            // Allow retry on non-duplicate errors
+            scannedQrSetRef.current.delete(cleanQr);
+            const errMsg = apiErr?.response?.data?.message || apiErr?.message || 'Scan verification failed';
+            triggerToast(`❌ ${errMsg}`);
+            return { success: false, message: errMsg };
           }
         }
 
@@ -1556,7 +1579,6 @@ export function PlantDashboardScreen({ navigation }: any) {
         apiCache.clear();
 
         // Add to plant production ledger with dynamic 'Just now' time
-        const resolvedGps = resolveLocationGps(activeCamp?.location || currentLocationDisplay);
         const todayDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
         const newLedgerItem: SettlementRecord = {
           id: canIdRecorded,
@@ -1568,7 +1590,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           deliveryDate: todayDateStr,
           deliveryTime: 'Just now',
           locationTitle: `${activeCamp?.location || currentLocationDisplay} Bottling Facility`,
-          gpsCoords: `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`,
+          gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
           ipAddress: '127.0.0.1 (Local Node)',
           settlementStatus: 'SETTLED',
         };

@@ -60,7 +60,7 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl, resolveLocationGps, resolveDistributorIp } from '../../utils/locationProfiles';
+import { extractCleanQrId, toCanonicalQrUrl } from '../../utils/locationProfiles';
 import { distributorApi } from '../../api/distributor';
 import { brandApi } from '../../api/brand';
 import { adminApi } from '../../api/admin';
@@ -718,7 +718,7 @@ const DistributorDateSettlementGroupCard = React.memo(({
 
 export function DistributorDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
-  const { getLocationSnapshot } = useLocation();
+  const { getLocationSnapshot, getCurrentPosition, requestPermission } = useLocation();
   const currentUser = user;
   const isScanningRef = useRef(false);
   const scannedQrSetRef = useRef<Set<string>>(new Set());
@@ -921,9 +921,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
           const bCount = Number(s.bottlesFilled || s.completedQuantity || s.scans_count || s.total_scans || 100);
           const locTitle = String(s.locationTitle || s.locationName || s.location || s.hub_name || 'Chennai Central Hub');
-          const dTime = String(s.deliveryTime || (s.created_at || s.settledAt ? new Date(s.created_at || s.settledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '11:00 AM'));
-          const resolvedGps = resolveLocationGps(locTitle);
-          const gpsStr = s.gpsCoords || `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`;
+          const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
+                              (s.latitude && s.longitude && !isNaN(Number(s.latitude)) && !isNaN(Number(s.longitude)));
+          const gpsStr = s.gpsCoords || (hasValidGps ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : 'GPS coordinates not recorded');
 
           // Distributor commission is ₹1.50 / can (or specified amount)
           const parsedCommission = parsedAmount > 0 ? parsedAmount : bCount * 1.50;
@@ -933,6 +933,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
           const formattedDate = d && !isNaN(d.getTime())
             ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
             : String(rawDate || todayDateStr).replace(/^Today,\s*/i, '');
+          const dTime = s.deliveryTime || (d && !isNaN(d.getTime())
+            ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            : '12:00 PM');
 
           serverSettlements.push({
             id: String(s.id || s._id || `SET_${Math.random().toString().slice(-4)}`),
@@ -944,7 +947,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             deliveryTime: dTime,
             locationTitle: locTitle,
             gpsCoords: gpsStr,
-            ipAddress: String(s.ipAddress || resolveDistributorIp(locTitle)),
+            ipAddress: String(s.ipAddress || s.ip || '127.0.0.1 (Local Node)'),
             settlementStatus: String(s.status || s.settlementStatus || '').toUpperCase().includes('PAID') || String(s.status || s.settlementStatus || '').toUpperCase().includes('SETTLED') ? 'SETTLED' : 'PENDING',
           });
         });
@@ -969,8 +972,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
       let sIdx = 0;
       scansByDateAndCamp.forEach((val) => {
-        const resolvedGps = resolveLocationGps(val.loc);
-        const resolvedIp = resolveDistributorIp(val.loc);
         scanSettlements.push({
           id: `SET_DIST_SCAN_${sIdx}`,
           campaignTitle: val.title,
@@ -980,8 +981,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
           deliveryDate: val.dateStr,
           deliveryTime: '11:00 AM',
           locationTitle: val.loc || 'Chennai Central Hub',
-          gpsCoords: `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`,
-          ipAddress: resolvedIp,
+          gpsCoords: 'GPS coordinates not recorded',
+          ipAddress: '127.0.0.1 (Local Node)',
           settlementStatus: 'SETTLED',
         });
         sIdx++;
@@ -1042,18 +1043,38 @@ export function DistributorDashboardScreen({ navigation }: any) {
           triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already delivered!`);
           return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
         }
-        scannedQrSetRef.current.add(cleanQr);
+        let snapshotLoc = getLocationSnapshot();
+        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
+          snapshotLoc = await getCurrentPosition();
+        }
 
-        const snapshotLoc = getLocationSnapshot();
-        const coords = snapshotLoc
-          ? { latitude: snapshotLoc.latitude, longitude: snapshotLoc.longitude, accuracy: snapshotLoc.accuracy }
-          : resolveLocationGps(profileAddress || 'Chennai Central Hub');
+        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
+          scannedQrSetRef.current.delete(cleanQr);
+          triggerToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified delivery.');
+          return {
+            success: false,
+            code: 'GPS_LOCATION_REQUIRED',
+            message: 'Real-time GPS location lock is required to verify physical delivery. Please ensure location permission and GPS are enabled.',
+          };
+        }
+
+        if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
+          scannedQrSetRef.current.delete(cleanQr);
+          triggerToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          return {
+            success: false,
+            code: 'GPS_INSUFFICIENT_ACCURACY',
+            message: `GPS accuracy is insufficient (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`,
+          };
+        }
+
+        scannedQrSetRef.current.add(cleanQr);
 
         const scanPayload: any = {
           qr_id: cleanQr,
-          latitude: coords.latitude || 13.0827,
-          longitude: coords.longitude || 80.2707,
-          accuracy: coords.accuracy || 5.0,
+          latitude: snapshotLoc.latitude,
+          longitude: snapshotLoc.longitude,
+          accuracy: snapshotLoc.accuracy,
         };
 
         const res = await distributorApi.scanQr(scanPayload);
@@ -1088,7 +1109,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
           setScannerCount(updatedUrls.size);
 
           // Add to distributor ledger
-          const resolvedGps = resolveLocationGps(profileAddress || 'Chennai Central Hub');
           const todayDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
           const newLedgerItem: SettlementRecord = {
             id: `DIST-${Date.now().toString().slice(-4)}`,
@@ -1099,7 +1119,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             deliveryDate: todayDateStr,
             deliveryTime: formattedDeliveryTime,
             locationTitle: profileAddress || 'Chennai Central Hub',
-            gpsCoords: `${resolvedGps.lat.toFixed(4)}° N, ${resolvedGps.lng.toFixed(4)}° E`,
+            gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
             ipAddress: '127.0.0.1 (Local Node)',
             settlementStatus: 'SETTLED',
           };
@@ -1109,13 +1129,16 @@ export function DistributorDashboardScreen({ navigation }: any) {
         }
         return res.data;
       } catch (err: any) {
+        const cleanQr = extractCleanQrId(scannedCode);
         const isPlantRequired =
           err?.response?.data?.code === 'PLANT_SCAN_REQUIRED' ||
           err?.response?.data?.message?.toLowerCase?.()?.includes('plant scan') ||
           err?.response?.data?.error?.toLowerCase?.()?.includes('plant scan');
 
         if (isPlantRequired) {
+          if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
           const plantMsg = err?.response?.data?.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.';
+          triggerToast(`⚠️ ${plantMsg}`);
           return {
             success: false,
             plant_scan_required: true,
@@ -1139,15 +1162,18 @@ export function DistributorDashboardScreen({ navigation }: any) {
           return { success: false, already_scanned: true, is_rescan: true, can_id: scannedCode, qr_url: canonicalUrl };
         }
 
-        console.warn('Distributor scan error:', err);
-        return { success: false, message: err?.message };
+        // Allow retry on non-duplicate errors
+        if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
+        const errMsg = err?.response?.data?.message || err?.message || 'Delivery scan failed';
+        triggerToast(`❌ ${errMsg}`);
+        return { success: false, message: errMsg, code: err?.response?.data?.code };
       } finally {
         setTimeout(() => {
           isScanningRef.current = false;
         }, 1000);
       }
     },
-    [getLocationSnapshot, profileAddress]
+    [getLocationSnapshot, getCurrentPosition, profileAddress]
   );
 
   const handleSimulateBulkDistributor = useCallback(

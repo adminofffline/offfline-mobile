@@ -170,7 +170,61 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
   });
 
   const processScanPayload = async (qrPayload: string) => {
-    // 1. Instant 0ms Optimistic Feedback (Swiggy / Zomato instant responsiveness)
+    // Verify genuine GPS coordinates before submitting or verifying
+    let activeCoords = location;
+    if (!activeCoords || typeof activeCoords.latitude !== 'number' || typeof activeCoords.longitude !== 'number') {
+      activeCoords = await getCurrentPosition();
+    }
+
+    if (!activeCoords || typeof activeCoords.latitude !== 'number' || typeof activeCoords.longitude !== 'number') {
+      SoundService.playFeedback('ERROR');
+      setHudStatus({
+        type: 'ERROR',
+        message: '⚠️ GPS Required: Enable location access to verify scans',
+      });
+      setScanResultData({
+        status: 'ERROR',
+        title: '⚠️ GPS Location Required',
+        message: 'Real-time GPS coordinates are required to verify physical scanning. Please enable location permissions.',
+        qrId: qrPayload,
+        canId: qrPayload,
+        campaignTitle: campaignTitle || 'Verification',
+        plantName: user?.plantName || user?.fullName || 'Facility',
+        distributorName: user?.companyName || user?.fullName || 'Hub',
+        locationName: 'GPS Missing',
+        payoutAmount: 0,
+        currentCount: scannedSessionCount,
+        scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      });
+      return;
+    }
+
+    if (typeof activeCoords.accuracy === 'number' && activeCoords.accuracy > 200) {
+      SoundService.playFeedback('ERROR');
+      setHudStatus({
+        type: 'ERROR',
+        message: `⚠️ GPS Inaccurate (±${Math.round(activeCoords.accuracy)}m > 200m)`,
+      });
+      setScanResultData({
+        status: 'ERROR',
+        title: '⚠️ Inaccurate GPS Accuracy',
+        message: `GPS accuracy is insufficient (±${Math.round(activeCoords.accuracy)}m). High-accuracy satellite lock (≤ 200m) is required.`,
+        qrId: qrPayload,
+        canId: qrPayload,
+        campaignTitle: campaignTitle || 'Verification',
+        plantName: user?.plantName || user?.fullName || 'Facility',
+        distributorName: user?.companyName || user?.fullName || 'Hub',
+        locationName: 'Poor GPS Accuracy',
+        payoutAmount: 0,
+        currentCount: scannedSessionCount,
+        scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      });
+      return;
+    }
+
+    // 1. Instant 0ms Optimistic Feedback on genuine location acquired
     SoundService.playFeedback('SUCCESS');
     setScannedSessionCount((prev) => prev + 1);
     const nowTimeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -200,9 +254,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       onScanSuccess({ qr_id: qrPayload, campaign_id: campaignId });
     }
 
-    const coords = location || CONFIG.DEFAULT_LOCATION;
-
-    // 2. Background non-blocking network verification
+    // 2. Background non-blocking network verification with authenticated GPS
     try {
       if (isPlant) {
         const res = await plantApi.scanQr({
@@ -211,9 +263,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
           plant_id: user?._id || (user as any)?.plant_profile?.plant_id,
           plant_name: user?.plantName || user?.fullName || 'Water Plant',
           location_name: user?.city || 'Chennai',
-          latitude: coords?.latitude,
-          longitude: coords?.longitude,
-          accuracy: coords?.accuracy,
+          latitude: activeCoords.latitude,
+          longitude: activeCoords.longitude,
+          accuracy: activeCoords.accuracy,
         });
         if (res?.data) {
           if (res.data.already_scanned || res.data.is_rescan) {
@@ -238,9 +290,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         const res = await distributorApi.scanQr({
           qr_id: qrPayload,
           campaign_id: campaignId,
-          latitude: coords?.latitude,
-          longitude: coords?.longitude,
-          accuracy: coords?.accuracy,
+          latitude: activeCoords.latitude,
+          longitude: activeCoords.longitude,
+          accuracy: activeCoords.accuracy,
         });
         if (res?.data) {
           if (res.data.already_scanned || res.data.is_rescan) {
