@@ -1,19 +1,19 @@
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Image, StyleSheet, ActivityIndicator } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { AuthNavigator } from './AuthNavigator';
 import { PlantNavigator } from './PlantNavigator';
 import { DistributorNavigator } from './DistributorNavigator';
 import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens/auth/StatusScreens';
-import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../constants/theme';
+import { COLORS, SPACING, TYPOGRAPHY } from '../constants/theme';
+
+const O_MARK = require('../../assets/branding/offfline-o-mark.png');
 
 function LoadingScreen() {
   return (
     <View style={styles.loadingContainer}>
-      <View style={styles.logoBox}>
-        <Text style={styles.logoText}>O</Text>
-      </View>
+      <Image source={O_MARK} style={styles.logoMark} resizeMode="contain" accessibilityLabel="Offfline" />
       <Text style={styles.loadingTitle}>Offfline</Text>
       <ActivityIndicator size="small" color={COLORS.distributorAccent} style={{ marginTop: SPACING.md }} />
     </View>
@@ -51,19 +51,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoBox: {
-    width: 56,
-    height: 56,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.slate900,
-    alignItems: 'center',
-    justifyContent: 'center',
+  logoMark: {
+    width: 64,
+    height: 64,
     marginBottom: SPACING.sm,
-  },
-  logoText: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: COLORS.white,
   },
   loadingTitle: {
     ...TYPOGRAPHY.lg,

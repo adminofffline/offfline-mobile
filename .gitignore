@@ -52,3 +52,9 @@ ios/.xcode.env.local
 *.log
 build-outputs/
 
+
+# Local IDE / machine files
+.idea/
+*.code-workspace
+android/app/build.gradle.backup
+android/local.properties
