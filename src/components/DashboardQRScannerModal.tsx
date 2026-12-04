@@ -39,9 +39,12 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
 import { useLocation } from '../context/LocationContext';
 import { extractCleanQrId, toCanonicalQrUrl, isValidQrId } from '../utils/locationProfiles';
+import { createScanFrameGate } from '../utils/scanFrameGate';
 
 const { width } = Dimensions.get('window');
 const SCAN_FRAME_SIZE = Math.min(width - 64, 270);
+// A code that just produced a popup is ignored until the camera has not seen it for this long.
+const SUPPRESS_RELEASE_MS = 1500;
 
 const formatCampaignTitle = (title?: string) => {
   if (!title) return '';
@@ -129,6 +132,10 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   const [cameraPosition, setCameraPosition] = useState<'back' | 'front'>('back');
   const [torch, setTorch] = useState(false);
   const [sessionCount, setSessionCount] = useState(0);
+  // "Complete Scanning" confirmation popup, and whether a scan request is still running
+  // (the batch is only finalized once the last in-flight can has a result).
+  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false);
+  const [scanInFlight, setScanInFlight] = useState(false);
   const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
   const [hudFeedback, setHudFeedback] = useState<{
     status: 'IDLE' | 'SUCCESS' | 'DUPLICATE' | 'ERROR';
@@ -140,21 +147,64 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     message: string;
   } | null>(null);
 
-  const { requestPermission: requestLocationPermission, getCurrentPosition: refreshLocationPosition } = useLocation();
+  const {
+    requestPermission: requestLocationPermission,
+    getCurrentPosition: refreshLocationPosition,
+    startScanSession,
+  } = useLocation();
+
+  // Closing/unmount guard. Once the operator exits, the camera is deactivated, frames that are
+  // still queued are ignored, and a late scan result no longer updates this (closed) screen.
+  const isClosingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const [cameraActive, setCameraActive] = useState(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    isClosingRef.current = false;
+    // Keep a live GPS fix cached for the whole scanner session (no new lock per can).
+    const stopScanSession = startScanSession ? startScanSession() : undefined;
+    return () => {
+      isMountedRef.current = false;
+      isClosingRef.current = true;
+      if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+      hudTimerRef.current = null;
+      stopScanSession?.();
+    };
+  }, [startScanSession]);
+
+  /** Stop frame processing first, then leave the scanner. */
+  const beginClose = useCallback(() => {
+    isClosingRef.current = true;
+    setCameraActive(false);
+    setTorch(false);
+  }, []);
+  const handleClose = useCallback(() => {
+    beginClose();
+    onClose();
+  }, [beginClose, onClose]);
   const [gpsErrorModalData, setGpsErrorModalData] = useState<{
     code: string;
     canId: string;
     message: string;
   } | null>(null);
   const [isRetryingGps, setIsRetryingGps] = useState(false);
+  const [wrongPlantModalData, setWrongPlantModalData] = useState<{ canId: string; message: string } | null>(null);
   const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => Promise<void>) | null>(null);
 
   const cameraDevice = useCameraDevice(cameraPosition);
-  const recentCodesRef = useRef<Map<string, number>>(new Map());
+  // Frame de-duplication: per-code 2.5 s cooldown + in-flight lock (utils/scanFrameGate).
+  const frameGateRef = useRef(createScanFrameGate());
+  // Distinct cans verified in this scanner session (drives the live count).
+  const sessionVerifiedRef = useRef<Set<string>>(new Set());
   const sessionScannedCodesRef = useRef<Set<string>>(new Set());
   const sessionScannedUrlsRef = useRef<Set<string>>(new Set());
   const verifiedCanIdsRef = useRef<Set<string>>(new Set());
   const isProcessingRef = useRef(false);
+  // Codes whose result was just shown (duplicate popup, wrong-plant rejection). They stay
+  // ignored while the camera keeps seeing them, so the popup does not reopen on the next
+  // frame after "Scan Next Bottle". Released once the code is out of view for a moment.
+  const suppressedCodesRef = useRef<Map<string, number>>(new Map());
   const hudTimerRef = useRef<any>(null);
 
   const laserAnim = useRef(new Animated.Value(0)).current;
@@ -163,6 +213,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
   // Flash transient HUD feedback
   const flashHud = useCallback((status: 'SUCCESS' | 'DUPLICATE' | 'ERROR', message: string, canId?: string) => {
+    if (isClosingRef.current) return;
     if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
     setHudFeedback({ status, message, canId });
     hudTimerRef.current = setTimeout(() => {
@@ -191,9 +242,11 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   // Automatically request camera permission and reset session tracking on mount
   useEffect(() => {
     sessionScannedCodesRef.current.clear();
-    recentCodesRef.current.clear();
+    frameGateRef.current.reset();
+    suppressedCodesRef.current.clear();
     setDuplicateModalData(null);
     setGpsErrorModalData(null);
+    setWrongPlantModalData(null);
     setIsRetryingGps(false);
     if (!hasPermission) {
       requestPermission();
@@ -267,37 +320,58 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   // Process a scanned code through extractCleanQrId and onScan
   const processCode = useCallback(
     async (rawVal: string, isManual = false) => {
+      // Scanner is closing/closed: never start a scan from a frame decoded during exit.
+      if (isClosingRef.current || !isMountedRef.current) return;
       // If modal dialog is currently showing, ignore camera stream until user dismisses
-      if (duplicateModalData != null || gpsErrorModalData != null) return;
+      if (duplicateModalData != null || gpsErrorModalData != null || wrongPlantModalData != null) return;
+      // Frames are ignored while the operator is confirming completion of the batch.
+      if (showCompleteConfirm && !isManual) return;
 
       const cleanCode = extractCleanQrId(rawVal) || String(rawVal).trim();
       if (!cleanCode || cleanCode.length < 1) return;
       const canonicalUrl = toCanonicalQrUrl(rawVal) || cleanCode;
 
+      // Frame de-duplication (camera only; manual entry is always processed):
+      //  1. a request for this code is running → drop the frame;
+      //  2. the code triggered a scan less than 2.5 s ago → drop the frame.
+      // Checked BEFORE the session-duplicate check, so repeat frames of a can that was just
+      // accepted can never open a false "Already scanned" popup or call the API again.
+      const frameKeys = [cleanCode, canonicalUrl];
+      if (!isManual && !frameGateRef.current.canProcess(frameKeys)) return;
+
+      if (!isManual) {
+        const now = Date.now();
+        const lastSeen = suppressedCodesRef.current.get(cleanCode);
+        if (lastSeen !== undefined) {
+          if (now - lastSeen < SUPPRESS_RELEASE_MS) {
+            suppressedCodesRef.current.set(cleanCode, now);
+            return;
+          }
+          suppressedCodesRef.current.delete(cleanCode);
+        }
+      }
+
       // If already verified or flagged duplicate in this session, immediately trigger Already Scanned popup
       if (!isManual && (sessionScannedCodesRef.current.has(cleanCode) || sessionScannedUrlsRef.current.has(canonicalUrl) || verifiedCanIdsRef.current.has(cleanCode))) {
+        suppressedCodesRef.current.set(cleanCode, Date.now());
         showDuplicatePopup(cleanCode);
         return;
       }
 
-      const now = Date.now();
-      const lastScannedTime = recentCodesRef.current.get(cleanCode) || 0;
-      if (!isManual && now - lastScannedTime < 2500) return;
-      recentCodesRef.current.set(cleanCode, now);
+      // One scan request at a time from the camera. Checked outside try/finally so a dropped
+      // frame can never release the lock held by the request that is still running.
+      if (isProcessingRef.current && !isManual) return;
 
-      if (recentCodesRef.current.size > 50) {
-        recentCodesRef.current.forEach((time, c) => {
-          if (now - time > 15000) recentCodesRef.current.delete(c);
-        });
-      }
-
+      frameGateRef.current.begin(frameKeys);
+      isProcessingRef.current = true;
+      setScanInFlight(true);
       try {
-        if (isProcessingRef.current && !isManual) return;
-        isProcessingRef.current = true;
 
         const result = onScan(cleanCode);
         if (result && typeof (result as any).then === 'function') {
           const res = await result;
+          // Closed while the request was in flight: the result belongs to a screen that is gone.
+          if (isClosingRef.current || !isMountedRef.current) return;
           if (res) {
             // 1. GPS Required or Accuracy Insufficient
             const isGpsError =
@@ -310,7 +384,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             if (isGpsError && res.success === false) {
               sessionScannedCodesRef.current.delete(cleanCode);
               sessionScannedUrlsRef.current.delete(canonicalUrl);
-              recentCodesRef.current.delete(cleanCode);
               ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
               setLastScannedCode(cleanCode);
               flashHud('ERROR', res.message || 'GPS location required for verified scan.', cleanCode);
@@ -327,7 +400,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             if (isPlantReq) {
               sessionScannedCodesRef.current.delete(cleanCode);
               sessionScannedUrlsRef.current.delete(canonicalUrl);
-              recentCodesRef.current.delete(cleanCode);
               ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
               setLastScannedCode(cleanCode);
               flashHud('ERROR', res.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
@@ -347,45 +419,56 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
               sessionScannedUrlsRef.current.add(canonicalUrl);
               sessionScannedCodesRef.current.add(cleanCode);
               sessionScannedCodesRef.current.add(dupCode);
+              suppressedCodesRef.current.set(cleanCode, Date.now());
               showDuplicatePopup(dupCode, res.message);
               return;
             }
 
-            // 4. Other failure
+            // 4. Can belongs to another plant: retrying the same sticker can never succeed,
+            // so show it once and ignore it while it stays in view.
+            if (res.success === false && res.code === 'PLANT_MISMATCH') {
+              suppressedCodesRef.current.set(cleanCode, Date.now());
+              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+              setLastScannedCode(cleanCode);
+              setWrongPlantModalData({ canId: cleanCode, message: res.message || 'This can is allocated to a different plant.' });
+              flashHud('ERROR', 'Wrong plant: this can is allocated to another plant', cleanCode);
+              return;
+            }
+
+            // 5. Other failure
             if (res.success === false) {
               sessionScannedCodesRef.current.delete(cleanCode);
               sessionScannedUrlsRef.current.delete(canonicalUrl);
-              recentCodesRef.current.delete(cleanCode);
               ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
               setLastScannedCode(cleanCode);
               flashHud('ERROR', res.message || 'Scan verification failed.', cleanCode);
               return;
             }
 
-            // 5. Verification Success
+            // 6. Verification Success
             const canId = res.can_id || cleanCode;
             sessionScannedCodesRef.current.add(cleanCode);
             sessionScannedCodesRef.current.add(canId);
             sessionScannedUrlsRef.current.add(canonicalUrl);
             verifiedCanIdsRef.current.add(cleanCode);
             verifiedCanIdsRef.current.add(canId);
-            triggerScanFeedback(canId);
+            // Keep the accepted can quiet while it stays in view (no false duplicate popup).
+            suppressedCodesRef.current.set(cleanCode, Date.now());
+            sessionVerifiedRef.current.add(String(canId));
+            triggerScanFeedback(canId, sessionVerifiedRef.current.size);
             flashHud('SUCCESS', `✓ Can ${canId} Verified`, canId);
           } else {
-            sessionScannedCodesRef.current.add(cleanCode);
-            sessionScannedUrlsRef.current.add(canonicalUrl);
-            verifiedCanIdsRef.current.add(cleanCode);
-            triggerScanFeedback(cleanCode);
-            flashHud('SUCCESS', `✓ Can ${cleanCode} Verified`, cleanCode);
+            // No result means the scan was not processed (handler busy or failed): never count
+            // it as verified, so the next read of this can is a real attempt, not a duplicate.
+            ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+            flashHud('ERROR', 'Scan not recorded — hold the QR steady to retry', cleanCode);
           }
         } else {
-          sessionScannedCodesRef.current.add(cleanCode);
-          sessionScannedUrlsRef.current.add(canonicalUrl);
-          verifiedCanIdsRef.current.add(cleanCode);
-          triggerScanFeedback(cleanCode);
-          flashHud('SUCCESS', `✓ Can ${cleanCode} Verified`, cleanCode);
+          // Synchronous handler with no result to inspect: same rule — nothing is counted.
+          flashHud('ERROR', 'Scan not recorded — hold the QR steady to retry', cleanCode);
         }
       } catch (err: any) {
+        if (isClosingRef.current || !isMountedRef.current) return;
         const errCode = err?.response?.data?.code || '';
         const errMsg = err?.response?.data?.message || err?.message || '';
         const isGpsErr =
@@ -398,7 +481,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         if (isGpsErr) {
           sessionScannedCodesRef.current.delete(cleanCode);
           sessionScannedUrlsRef.current.delete(canonicalUrl);
-          recentCodesRef.current.delete(cleanCode);
           ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
           setLastScannedCode(cleanCode);
           flashHud('ERROR', errMsg || 'GPS location required for verified scan.', cleanCode);
@@ -417,7 +499,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         if (isPlantRequired) {
           sessionScannedCodesRef.current.delete(cleanCode);
           sessionScannedUrlsRef.current.delete(canonicalUrl);
-          recentCodesRef.current.delete(cleanCode);
           ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
           setLastScannedCode(cleanCode);
           flashHud('ERROR', errMsg || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
@@ -437,17 +518,18 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         } else {
           sessionScannedCodesRef.current.delete(cleanCode);
           sessionScannedUrlsRef.current.delete(canonicalUrl);
-          recentCodesRef.current.delete(cleanCode);
           ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
           flashHud('ERROR', errMsg || 'Scan verification failed', cleanCode);
         }
       } finally {
+        frameGateRef.current.end(frameKeys);
+        if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
         setTimeout(() => {
           isProcessingRef.current = false;
         }, 750);
       }
     },
-    [duplicateModalData, gpsErrorModalData, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
+    [duplicateModalData, gpsErrorModalData, wrongPlantModalData, showCompleteConfirm, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
   );
 
   processCodeRef.current = processCode;
@@ -484,6 +566,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   const codeScanner = useCodeScanner({
     codeTypes: ['qr'],
     onCodeScanned: (codes, frame) => {
+      // Ignore frames delivered after the operator started closing the scanner.
+      if (isClosingRef.current || !isMountedRef.current) return;
       if (!codes || codes.length === 0) return;
       for (const c of codes) {
         if (c?.value && typeof c.value === 'string' && c.value.trim().length >= 3) {
@@ -506,13 +590,30 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   });
 
   const handleCompleteScanning = useCallback(() => {
+    if (isClosingRef.current) return;
+    beginClose();
     ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
     if (onComplete) {
       onComplete(sessionCount);
     } else {
       onClose();
     }
-  }, [sessionCount, onComplete, onClose]);
+  }, [sessionCount, onComplete, onClose, beginClose]);
+
+  /** "Complete Scanning" / exit: confirm with the live count before finalizing the batch. */
+  const requestCompleteScanning = useCallback(() => {
+    if (isClosingRef.current) return;
+    ReactNativeHapticFeedback.trigger('impactMedium', { enableVibrateFallback: true });
+    setDuplicateModalData(null);
+    setWrongPlantModalData(null);
+    setShowCompleteConfirm(true);
+  }, []);
+
+  const confirmCompleteScanning = useCallback(() => {
+    if (scanInFlight) return; // wait until the last can's result is in
+    setShowCompleteConfirm(false);
+    handleCompleteScanning();
+  }, [scanInFlight, handleCompleteScanning]);
 
   const handleSwitchCamera = useCallback(() => {
     ReactNativeHapticFeedback.trigger('selection', { enableVibrateFallback: true });
@@ -584,7 +685,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
               <NativePressable
                 style={styles.floatingCircleBtn}
-                onPress={onClose}
+                onPress={handleClose}
                 hapticType="impactLight"
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               >
@@ -643,7 +744,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       visible={true}
       animationType="fade"
       transparent={false}
-      onRequestClose={handleCompleteScanning}
+      onRequestClose={() => (showCompleteConfirm ? setShowCompleteConfirm(false) : requestCompleteScanning())}
       statusBarTranslucent
     >
       <View style={styles.scannerModalOverlay}>
@@ -654,7 +755,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
           <VisionCamera
             style={StyleSheet.absoluteFill}
             device={cameraDevice}
-            isActive={true}
+            isActive={cameraActive}
             codeScanner={codeScanner}
             torch={torch && cameraPosition === 'back' ? 'on' : 'off'}
             enableZoomGesture
@@ -698,7 +799,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
               <NativePressable
                 style={styles.floatingCircleBtn}
-                onPress={handleCompleteScanning}
+                onPress={requestCompleteScanning}
                 hapticType="impactLight"
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
@@ -825,19 +926,21 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 styles.dockActionBtn,
                 sessionCount > 0 ? styles.dockActionBtnActive : styles.dockActionBtnEmpty,
               ]}
-              onPress={handleCompleteScanning}
+              onPress={requestCompleteScanning}
               activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Complete scanning, ${sessionCount} ${sessionCount === 1 ? 'can' : 'cans'} scanned`}
             >
               {sessionCount > 0 ? (
                 <>
                   <Check size={15} color="#FFFFFF" strokeWidth={2.6} />
                   <Text style={styles.dockActionTextActive} numberOfLines={1}>
-                    Done ({sessionCount})
+                    Complete ({sessionCount})
                   </Text>
                 </>
               ) : (
                 <Text style={styles.dockActionTextEmpty} numberOfLines={1}>
-                  Done
+                  Complete
                 </Text>
               )}
             </TouchableOpacity>
@@ -870,6 +973,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                   style={styles.duplicateScanNextButton}
                   onPress={() => {
                     ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
+                    suppressedCodesRef.current.set(duplicateModalData.canId, Date.now());
                     setDuplicateModalData(null);
                   }}
                   activeOpacity={0.82}
@@ -883,11 +987,119 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                   onPress={() => {
                     ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
                     setDuplicateModalData(null);
-                    handleCompleteScanning();
+                    requestCompleteScanning();
                   }}
                   activeOpacity={0.82}
                 >
                   <Text style={styles.duplicateDismissButtonText}>Done Scanning</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* ── 4b. CAN ALLOCATED TO ANOTHER PLANT ── */}
+        {wrongPlantModalData && (
+          <View style={styles.duplicateModalBackdrop}>
+            <View style={[styles.duplicateModalCard, styles.wrongPlantModalCard]}>
+              <View style={[styles.duplicateIconSquircle, styles.wrongPlantIconSquircle]}>
+                <AlertTriangle size={34} color="#DC2626" strokeWidth={2.5} />
+              </View>
+
+              <Text style={[styles.duplicateModalHeader, styles.wrongPlantHeader]}>Not Your Plant's Can</Text>
+
+              <View style={styles.duplicateCodePill}>
+                <QrCode size={13} color="#D97706" />
+                <Text style={styles.duplicateCodePillText} numberOfLines={1}>
+                  {wrongPlantModalData.canId}
+                </Text>
+              </View>
+
+              <Text style={styles.duplicateModalBodyText}>
+                {wrongPlantModalData.message}
+                {'\n\n'}This QR sticker belongs to another plant's campaign. The Active Plant Zone only filters the dashboard by area; it does not change which plant a can is allocated to.
+              </Text>
+
+              <View style={styles.duplicateActionsRow}>
+                <TouchableOpacity
+                  style={styles.duplicateScanNextButton}
+                  onPress={() => {
+                    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
+                    suppressedCodesRef.current.set(wrongPlantModalData.canId, Date.now());
+                    setWrongPlantModalData(null);
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.duplicateScanNextButtonText}>Scan Next Bottle</Text>
+                  <ArrowRight size={16} color="#FFFFFF" strokeWidth={2.4} />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.duplicateDismissButton}
+                  onPress={() => {
+                    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
+                    setWrongPlantModalData(null);
+                    requestCompleteScanning();
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.duplicateDismissButtonText}>Done Scanning</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* ── 4c. COMPLETE SCANNING CONFIRMATION (live session count) ── */}
+        {showCompleteConfirm && (
+          <View style={styles.duplicateModalBackdrop}>
+            <View style={styles.duplicateModalCard}>
+              <View style={[styles.duplicateIconSquircle, styles.completeIconSquircle]}>
+                <CheckCircle2 size={34} color="#059669" strokeWidth={2.4} />
+              </View>
+
+              <Text style={styles.duplicateModalHeader}>Complete Scanning?</Text>
+
+              <Text style={styles.completeCountValue} accessibilityLiveRegion="polite">
+                {sessionCount.toLocaleString()}
+              </Text>
+              <Text style={styles.completeCountLabel}>
+                {sessionCount === 1 ? 'can verified this session' : 'cans verified this session'}
+              </Text>
+
+              <Text style={styles.duplicateModalBodyText}>
+                {scanInFlight
+                  ? 'Finishing the last scan… the count updates as soon as the server confirms it.'
+                  : sessionCount > 0
+                  ? `This finalizes the batch of ${sessionCount.toLocaleString()} verified ${sessionCount === 1 ? 'can' : 'cans'} and closes the scanner.`
+                  : 'No cans have been verified in this session. You can keep scanning or exit the scanner.'}
+              </Text>
+
+              <View style={styles.duplicateActionsRow}>
+                <TouchableOpacity
+                  style={[styles.duplicateScanNextButton, scanInFlight && styles.completeButtonDisabled]}
+                  onPress={confirmCompleteScanning}
+                  disabled={scanInFlight}
+                  activeOpacity={0.82}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: scanInFlight }}
+                >
+                  <Check size={16} color="#FFFFFF" strokeWidth={2.6} />
+                  <Text style={styles.duplicateScanNextButtonText}>
+                    {sessionCount > 0 ? `Complete Batch (${sessionCount.toLocaleString()})` : 'Exit Scanner'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.duplicateDismissButton}
+                  onPress={() => {
+                    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
+                    setShowCompleteConfirm(false);
+                  }}
+                  activeOpacity={0.82}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.duplicateDismissButtonText}>Keep Scanning</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -952,6 +1164,17 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 };
 
 const styles = StyleSheet.create({
+  wrongPlantModalCard: {
+    borderColor: '#DC2626',
+    shadowColor: '#DC2626',
+  },
+  wrongPlantIconSquircle: {
+    backgroundColor: 'rgba(220, 38, 38, 0.14)',
+    borderColor: 'rgba(220, 38, 38, 0.4)',
+  },
+  wrongPlantHeader: {
+    color: '#F87171',
+  },
   // ── Permission Screen Styles ──
   permissionScreenContainer: {
     flex: 1,
@@ -1390,6 +1613,27 @@ const styles = StyleSheet.create({
   },
 
   // ── Duplicate Already Scanned Modal Styles ──
+  completeIconSquircle: {
+    backgroundColor: 'rgba(5, 150, 105, 0.12)',
+  },
+  completeCountValue: {
+    fontSize: 44,
+    fontWeight: '800',
+    color: '#059669',
+    textAlign: 'center',
+    marginTop: 4,
+    fontVariant: ['tabular-nums'],
+  },
+  completeCountLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#6B7280',
+    textAlign: 'center',
+    marginBottom: 10,
+  },
+  completeButtonDisabled: {
+    opacity: 0.5,
+  },
   duplicateModalBackdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(5, 10, 14, 0.85)',

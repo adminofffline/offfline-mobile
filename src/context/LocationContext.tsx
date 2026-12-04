@@ -3,6 +3,7 @@ import { Platform, PermissionsAndroid } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
 import { GpsCoordinates } from '../types';
 import { CONFIG } from '../constants/config';
+import { isUsableScanFix } from '../utils/scanGpsFix';
 
 interface LocationContextType {
   location: GpsCoordinates | null;
@@ -12,7 +13,20 @@ interface LocationContextType {
   requestPermission: () => Promise<boolean>;
   getCurrentPosition: () => Promise<GpsCoordinates | null>;
   getLocationSnapshot: () => GpsCoordinates | null;
+  /**
+   * Instant scan position: the cached live fix when it is real, accurate (≤ 200 m) and recent
+   * (≤ SCAN_FIX_MAX_AGE_MS by the fix's own timestamp); otherwise a fresh GPS lock; null if none.
+   */
+  getScanFix: () => Promise<GpsCoordinates | null>;
+  /**
+   * Call when a scanner opens: switches the live GPS watch to continuous high-frequency updates
+   * so every can is stamped from the cache without a new GPS lock. Returns the stop function.
+   */
+  startScanSession: () => () => void;
 }
+
+// Scan-fix rules live in a pure module so they are unit-tested (tests/scanner_session.test.ts).
+export { SCAN_FIX_MAX_AGE_MS, SCAN_FIX_MAX_ACCURACY_M, isUsableScanFix } from '../utils/scanGpsFix';
 
 const LocationContext = createContext<LocationContextType>({} as LocationContextType);
 
@@ -27,6 +41,21 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const getLocationSnapshot = useCallback((): GpsCoordinates | null => {
     return lastKnownLocationRef.current;
+  }, []);
+
+  // Number of open scanners; while > 0 the live watch runs in high-frequency scan mode.
+  const scanSessionCountRef = useRef(0);
+  const [scanSessionActive, setScanSessionActive] = useState(false);
+  const startScanSession = useCallback(() => {
+    scanSessionCountRef.current += 1;
+    setScanSessionActive(true);
+    let stopped = false;
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      scanSessionCountRef.current = Math.max(0, scanSessionCountRef.current - 1);
+      if (scanSessionCountRef.current === 0) setScanSessionActive(false);
+    };
   }, []);
 
   const getCurrentPosition = useCallback(async (): Promise<GpsCoordinates | null> => {
@@ -99,6 +128,17 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, [location]);
 
+  const getCurrentPositionRef = useRef(getCurrentPosition);
+  getCurrentPositionRef.current = getCurrentPosition;
+  const getScanFix = useCallback(async (): Promise<GpsCoordinates | null> => {
+    // Fast path: the live watch keeps this fresh while the scanner is open — no new GPS lock per can.
+    const cached = lastKnownLocationRef.current;
+    if (isUsableScanFix(cached)) return cached;
+    // No usable cached fix (not yet locked, too old or too coarse): take a real lock.
+    const fresh = await getCurrentPositionRef.current();
+    return isUsableScanFix(fresh) ? fresh : null;
+  }, []);
+
   const requestPermission = useCallback(async (): Promise<boolean> => {
     try {
       if (Platform.OS === 'ios') {
@@ -161,7 +201,9 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   // Start (or restart) the background GPS watch as soon as permission is granted,
-  // so a fix is already cached by the time the first QR is scanned.
+  // so a fix is already cached by the time the first QR is scanned. While a scanner is open
+  // (scanSessionActive) the same watch runs in continuous high-frequency mode so a stationary
+  // operator still gets fresh fixes; otherwise it uses battery-friendly distance thresholding.
   useEffect(() => {
     if (permissionStatus !== 'granted') return;
     let watchId: number | null = null;
@@ -178,6 +220,9 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               accuracy,
               timestamp: pos.timestamp || Date.now(),
             };
+            // A cached priming fix may be older than what the watch already delivered.
+            const prev = lastKnownLocationRef.current;
+            if (prev && prev.timestamp >= coords.timestamp) return;
             lastKnownLocationRef.current = coords;
             setLocation(coords);
           },
@@ -210,8 +255,16 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               setLocation(coords);
             }
           },
-          () => {},
-          { distanceFilter: 30, interval: 30000, fastestInterval: 15000, enableHighAccuracy: true }
+          (err) => {
+            // Permission revoked mid-session: drop the cached fix so no further scan can use it.
+            if (err && err.code === 1) {
+              lastKnownLocationRef.current = null;
+              setLocation(null);
+            }
+          },
+          scanSessionActive
+            ? { distanceFilter: 0, interval: 2000, fastestInterval: 1000, enableHighAccuracy: true, showLocationDialog: true }
+            : { distanceFilter: 30, interval: 30000, fastestInterval: 15000, enableHighAccuracy: true }
         );
       } catch (e) {}
     })();
@@ -221,7 +274,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         Geolocation.clearWatch(watchId);
       }
     };
-  }, [permissionStatus]);
+  }, [permissionStatus, scanSessionActive]);
 
   const contextValue = React.useMemo(
     () => ({
@@ -232,8 +285,10 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       requestPermission,
       getCurrentPosition,
       getLocationSnapshot,
+      getScanFix,
+      startScanSession,
     }),
-    [location, permissionStatus, isAcquiring, error, requestPermission, getCurrentPosition, getLocationSnapshot]
+    [location, permissionStatus, isAcquiring, error, requestPermission, getCurrentPosition, getLocationSnapshot, getScanFix, startScanSession]
   );
 
   return (

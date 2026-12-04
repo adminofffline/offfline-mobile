@@ -882,7 +882,7 @@ const PlantDateSettlementGroupCard = React.memo(({
 
 export function PlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
-  const { getLocationSnapshot, getCurrentPosition, requestPermission } = useLocation();
+  const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
   const isScanningRef = useRef(false);
   const scannedQrSetRef = useRef<Set<string>>(new Set());
@@ -936,6 +936,9 @@ export function PlantDashboardScreen({ navigation }: any) {
 
   // Modals
   const [showQrModal, setShowQrModal] = useState(false);
+  // Mirrors showQrModal for async scan handlers (late results after exit are not surfaced).
+  const scannerOpenRef = useRef(false);
+  scannerOpenRef.current = showQrModal;
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -1406,6 +1409,11 @@ export function PlantDashboardScreen({ navigation }: any) {
     async (scannedCode: string) => {
       if (isScanningRef.current) return;
       isScanningRef.current = true;
+      // Error/duplicate toasts only while the scanner is open: a request that resolves after
+      // the operator exited must not surface a stale popup (e.g. a false "No registered can").
+      const scanToast: typeof triggerToast = (...args) => {
+        if (scannerOpenRef.current) triggerToast(...args);
+      };
       try {
         const activeCamp = selectedScanCampaign || (orders && orders.length > 0 ? orders[0] : null);
         const cleanQr = extractCleanQrId(scannedCode) || String(scannedCode).trim();
@@ -1425,7 +1433,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         // Immediate Duplicate Check (Prevents double counting for the same physical QR)
         if (scannedQrSetRef.current.has(cleanQr)) {
-          triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+          scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
           return {
             success: false,
             already_scanned: true,
@@ -1434,14 +1442,13 @@ export function PlantDashboardScreen({ navigation }: any) {
             message: 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.',
           };
         }
-        let snapshotLoc = getLocationSnapshot();
-        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
-          snapshotLoc = await getCurrentPosition();
-        }
+        // Live GPS cached by the scanner session (fresh ≤ 60 s, ≤ 200 m) — no new lock per can.
+        // Falls back to a real GPS lock only when no usable cached fix exists.
+        const snapshotLoc = await getScanFix();
 
         if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
           scannedQrSetRef.current.delete(cleanQr);
-          triggerToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified bottling.');
+          scanToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified bottling.');
           return {
             success: false,
             code: 'GPS_LOCATION_REQUIRED',
@@ -1451,7 +1458,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
           scannedQrSetRef.current.delete(cleanQr);
-          triggerToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          scanToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
           return {
             success: false,
             code: 'GPS_INSUFFICIENT_ACCURACY',
@@ -1491,7 +1498,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                 retryErr?.response?.data?.message?.toLowerCase?.()?.includes('already');
 
               if (isDupRetry) {
-                triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+                scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
                 return {
                   success: false,
                   already_scanned: true,
@@ -1503,8 +1510,10 @@ export function PlantDashboardScreen({ navigation }: any) {
               // Allow retry on non-duplicate errors (e.g. out of bounds / network error)
               scannedQrSetRef.current.delete(cleanQr);
               const errMsg = retryErr?.response?.data?.message || retryErr?.message || 'Scan verification failed';
-              triggerToast(`❌ ${errMsg}`);
-              return { success: false, message: errMsg };
+              const retryCode = retryErr?.response?.data?.code;
+              // The scanner shows its own popup for a can from another plant.
+              if (retryCode !== 'PLANT_MISMATCH') scanToast(`❌ ${errMsg}`);
+              return { success: false, code: retryCode, message: errMsg };
             }
           } else {
             const isDup =
@@ -1514,7 +1523,7 @@ export function PlantDashboardScreen({ navigation }: any) {
               apiErr?.response?.data?.message?.toLowerCase?.()?.includes('already');
 
             if (isDup) {
-              triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+              scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
               return {
                 success: false,
                 already_scanned: true,
@@ -1526,15 +1535,16 @@ export function PlantDashboardScreen({ navigation }: any) {
             // Allow retry on non-duplicate errors
             scannedQrSetRef.current.delete(cleanQr);
             const errMsg = apiErr?.response?.data?.message || apiErr?.message || 'Scan verification failed';
-            triggerToast(`❌ ${errMsg}`);
-            return { success: false, message: errMsg };
+            // The scanner shows its own popup for a can from another plant.
+            if (errCode !== 'PLANT_MISMATCH') scanToast(`❌ ${errMsg}`);
+            return { success: false, code: errCode, message: errMsg };
           }
         }
 
         const isRescan = Boolean(serverRes?.data?.is_rescan || serverRes?.data?.already_scanned || serverRes?.data?.success === false);
         if (isRescan) {
           const dupCanId = serverRes?.data?.can_id || cleanQr;
-          triggerToast(`⚠️ Already Scanned: QR (${dupCanId}) was already recorded!`);
+          scanToast(`⚠️ Already Scanned: QR (${dupCanId}) was already recorded!`);
           return {
             success: false,
             already_scanned: true,
@@ -1604,7 +1614,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         isScanningRef.current = false;
       }
     },
-    [selectedScanCampaign, orders, currentUser, plantProfileName, getLocationSnapshot, currentLocationDisplay, bottledDispatchedCans, campaignsLookup, triggerToast]
+    [selectedScanCampaign, orders, currentUser, plantProfileName, getScanFix, currentLocationDisplay, bottledDispatchedCans, campaignsLookup, triggerToast]
   );
 
   const handleSimulateBulkPlant = useCallback(

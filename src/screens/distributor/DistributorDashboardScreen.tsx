@@ -718,7 +718,7 @@ const DistributorDateSettlementGroupCard = React.memo(({
 
 export function DistributorDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
-  const { getLocationSnapshot, getCurrentPosition, requestPermission } = useLocation();
+  const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
   const isScanningRef = useRef(false);
   const scannedQrSetRef = useRef<Set<string>>(new Set());
@@ -757,6 +757,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
   // Modals
   const [showQrModal, setShowQrModal] = useState(false);
+  // Mirrors showQrModal for async scan handlers (late results after exit are not surfaced).
+  const scannerOpenRef = useRef(false);
+  scannerOpenRef.current = showQrModal;
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -1022,6 +1025,11 @@ export function DistributorDashboardScreen({ navigation }: any) {
     async (scannedCode: string) => {
       if (isScanningRef.current) return;
       isScanningRef.current = true;
+      // Error/duplicate toasts only while the scanner is open: a request that resolves after
+      // the operator exited must not surface a stale popup (e.g. a false "No registered can").
+      const scanToast: typeof triggerToast = (...args) => {
+        if (scannerOpenRef.current) triggerToast(...args);
+      };
       try {
         const cleanQr = extractCleanQrId(scannedCode);
         if (!cleanQr) return;
@@ -1040,17 +1048,16 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
         // Immediate Duplicate Check (Prevents double counting for the same physical QR)
         if (scannedQrSetRef.current.has(cleanQr)) {
-          triggerToast(`⚠️ Already Scanned: QR (${cleanQr}) was already delivered!`);
+          scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already delivered!`);
           return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
         }
-        let snapshotLoc = getLocationSnapshot();
-        if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
-          snapshotLoc = await getCurrentPosition();
-        }
+        // Live GPS cached by the scanner session (fresh ≤ 60 s, ≤ 200 m) — no new lock per can.
+        // Falls back to a real GPS lock only when no usable cached fix exists.
+        const snapshotLoc = await getScanFix();
 
         if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
           scannedQrSetRef.current.delete(cleanQr);
-          triggerToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified delivery.');
+          scanToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified delivery.');
           return {
             success: false,
             code: 'GPS_LOCATION_REQUIRED',
@@ -1060,7 +1067,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
         if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
           scannedQrSetRef.current.delete(cleanQr);
-          triggerToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          scanToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
           return {
             success: false,
             code: 'GPS_INSUFFICIENT_ACCURACY',
@@ -1138,7 +1145,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         if (isPlantRequired) {
           if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
           const plantMsg = err?.response?.data?.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.';
-          triggerToast(`⚠️ ${plantMsg}`);
+          scanToast(`⚠️ ${plantMsg}`);
           return {
             success: false,
             plant_scan_required: true,
@@ -1165,7 +1172,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         // Allow retry on non-duplicate errors
         if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
         const errMsg = err?.response?.data?.message || err?.message || 'Delivery scan failed';
-        triggerToast(`❌ ${errMsg}`);
+        scanToast(`❌ ${errMsg}`);
         return { success: false, message: errMsg, code: err?.response?.data?.code };
       } finally {
         setTimeout(() => {
@@ -1173,7 +1180,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         }, 1000);
       }
     },
-    [getLocationSnapshot, getCurrentPosition, profileAddress]
+    [getScanFix, profileAddress]
   );
 
   const handleSimulateBulkDistributor = useCallback(
