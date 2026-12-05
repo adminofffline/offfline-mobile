@@ -53,15 +53,23 @@ export const plantApi = {
     accuracy?: number;
   }) => {
     const res = await api.post('/plant/qr/scan', data);
-    apiCache.invalidate(/plant_requests|plant_stats|public_scan_audit|live_scans/);
+    apiCache.invalidate(/plant_requests|plant_stats|plant_today_scans|public_scan_audit|live_scans/);
     return res;
   },
 
   completeBottling: async (data: { campaign_id: string; plant_id?: string; location_name?: string }) => {
     const res = await api.post('/plant/qr/complete', data);
-    apiCache.invalidate(/plant_requests|plant_stats|public_scan_audit|live_scans/);
+    apiCache.invalidate(/plant_requests|plant_stats|plant_today_scans|public_scan_audit|live_scans/);
     return res;
   },
+
+  /** Every can this plant scanned today (whole IST day, newest first) — the dashboard scan log. */
+  getTodayScans: (forceRefresh = false) =>
+    apiCache.fetchWithCache(
+      'plant_today_scans',
+      () => api.get('/plant/qr/scans/today'),
+      { ttlMs: 15000, forceRefresh }
+    ),
 
   getStats: (params?: { campaign_id?: string; plant_id?: string }, forceRefresh = false) =>
     apiCache.fetchWithCache(

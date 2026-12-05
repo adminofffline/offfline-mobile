@@ -834,7 +834,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
       const [distRes, publicRes, settRes, profileRes] = await Promise.all([
-        distributorApi.getScans({ limit: 50 }, true).catch(() => null),
+        // Today's deliveries (whole day) — the scan log stays complete after the app is reopened.
+        distributorApi.getScans({ today_only: true }, true).catch(() => null),
         api.get('/public/scan-audit?limit=50').catch(() => null),
         distributorApi.getSettlements(undefined, true).catch(() => null),
         authApi.me().catch(() => null),
@@ -874,7 +875,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
         });
       }
 
-      if (Array.isArray(auditScans) && auditScans.length > 0) {
+      // The public feed (masked ids, capped at 50) is only a fallback when the distributor's
+      // own day log could not be loaded; merging it added duplicate rows with cut-off ids.
+      if (!distRes?.data?.success && Array.isArray(auditScans) && auditScans.length > 0) {
         auditScans.forEach((s: any, idx: number) => {
           const cId = s.can_id || s.qr_id || `CAN-000${idx}`;
           if (!seenCanIds.has(cId)) {

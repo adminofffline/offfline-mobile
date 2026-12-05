@@ -1028,10 +1028,12 @@ export function PlantDashboardScreen({ navigation }: any) {
   // ── Load Real Production Data with 0ms Memory Cache & Stale-While-Revalidate ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
-      const [scanAuditRes, plantRes, profileRes] = await Promise.all([
+      const [scanAuditRes, plantRes, profileRes, todayScansRes] = await Promise.all([
         api.get('/public/scan-audit?limit=50').catch(() => null),
         plantApi.getRequests(true).catch(() => null),
         plantApi.getProfile(undefined, true).catch(() => null),
+        // Whole day's scan log for this plant, so it is complete after the app is reopened.
+        plantApi.getTodayScans(forceRefresh).catch(() => null),
       ]);
 
       const p = (profileRes as any)?.data?.profile || (profileRes as any)?.data?.plant;
@@ -1240,8 +1242,15 @@ export function PlantDashboardScreen({ navigation }: any) {
       const now = new Date();
       const todayDateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
+      // Scan log = every can this plant scanned today (server, whole day). Falls back to the
+      // short public feed only if that endpoint is unavailable (older backend).
+      const todayScans = (todayScansRes as any)?.data?.success && Array.isArray((todayScansRes as any).data.scans)
+        ? (todayScansRes as any).data.scans
+        : null;
+      const logScans = todayScans ?? allScans;
+
       // Map live verified scans from real database query sorted newest first
-      const sortedScans = [...allScans]
+      const sortedScans = [...logScans]
         .filter((s: any) => {
           const sTitle = String(s.campaign_title || s.campaign_name || s.title || '');
           const sId = String(s.campaign_id || s.campaignId || s.campaign || '');
@@ -1295,7 +1304,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           deliveryTime: formattedTime,
           locationTitle: loc,
           gpsCoords: hasValidGps ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : 'GPS coordinates not recorded',
-          ipAddress: String(s.ipAddress || s.ip || '127.0.0.1 (Local Node)'),
+          ipAddress: String(s.ip_address || s.ipAddress || s.ip || 'Not recorded'),
           settlementStatus: 'SETTLED',
         };
       });
@@ -1558,6 +1567,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         }
 
         const canIdRecorded = serverRes?.data?.can_id || cleanQr;
+        const logKey = String(serverRes?.data?.qr_id || cleanQr);
         const resCampaignId = serverRes?.data?.campaign_id || activeCamp?.id;
         const serverCampTitle = serverRes?.data?.campaign_title || serverRes?.data?.campaign?.title;
         const resCampaignTitle =
@@ -1594,7 +1604,8 @@ export function PlantDashboardScreen({ navigation }: any) {
         // Add to plant production ledger with dynamic 'Just now' time
         const todayDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
         const newLedgerItem: SettlementRecord = {
-          id: canIdRecorded,
+          // Same key as the server's day log (qr_id), so the row is not listed twice.
+          id: logKey,
           campaignId: resCampaignId,
           campaignTitle: resCampaignTitle,
           brandName: activeCamp?.brand || 'Offfline Verified',
@@ -1607,7 +1618,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           ipAddress: '127.0.0.1 (Local Node)',
           settlementStatus: 'SETTLED',
         };
-        setLedgerRecords((prev) => [newLedgerItem, ...prev.filter((p) => p.id !== canIdRecorded)]);
+        setLedgerRecords((prev) => [newLedgerItem, ...prev.filter((p) => p.id !== logKey)]);
 
         triggerToast(`✓ Can ${canIdRecorded} verified & bottled!`);
         return { success: true, can_id: canIdRecorded, current_count: updatedCount };
