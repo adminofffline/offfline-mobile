@@ -143,7 +143,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       });
       setScanResultData({
         status: 'DUPLICATE',
-        title: '⚠️ Already Scanned',
+        title: 'Already Scanned',
         message: 'This bottle was already registered in the session.',
         qrId: cleanCode,
         canId: cleanCode.startsWith('CAN-') ? cleanCode : `CAN-${cleanCode.slice(-6).toUpperCase()}`,
@@ -180,11 +180,11 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       SoundService.playFeedback('ERROR');
       setHudStatus({
         type: 'ERROR',
-        message: '⚠️ GPS Required: Enable location access to verify scans',
+        message: 'GPS Required: Enable location access to verify scans',
       });
       setScanResultData({
         status: 'ERROR',
-        title: '⚠️ GPS Location Required',
+        title: 'GPS Location Required',
         message: 'Real-time GPS coordinates are required to verify physical scanning. Please enable location permissions.',
         qrId: qrPayload,
         canId: qrPayload,
@@ -204,11 +204,11 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       SoundService.playFeedback('ERROR');
       setHudStatus({
         type: 'ERROR',
-        message: `⚠️ GPS Inaccurate (±${Math.round(activeCoords.accuracy)}m > 200m)`,
+        message: `GPS Inaccurate (±${Math.round(activeCoords.accuracy)}m > 200m)`,
       });
       setScanResultData({
         status: 'ERROR',
-        title: '⚠️ Inaccurate GPS Accuracy',
+        title: 'Inaccurate GPS Accuracy',
         message: `GPS accuracy is insufficient (±${Math.round(activeCoords.accuracy)}m). High-accuracy satellite lock (≤ 200m) is required.`,
         qrId: qrPayload,
         canId: qrPayload,
@@ -231,12 +231,12 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
     setHudStatus({
       type: 'SUCCESS',
-      message: `✓ Scanned: ${qrPayload.slice(-8)}`,
+      message: `Scanned: ${qrPayload.slice(-8)}`,
     });
 
     setScanResultData({
       status: 'SUCCESS',
-      title: isPlant ? '✓ Can QR Verified & Bottled' : '✓ Delivery QR Verified',
+      title: isPlant ? 'Can QR Verified & Bottled' : 'Delivery QR Verified',
       message: 'Scan verified & recorded to live ledger.',
       qrId: qrPayload,
       canId: qrPayload.startsWith('CAN-') ? qrPayload : `CAN-${qrPayload.slice(-6).toUpperCase()}`,
@@ -272,7 +272,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
             setScanResultData((prev) => (prev ? {
               ...prev,
               status: 'DUPLICATE',
-              title: '⚠️ Already Scanned',
+              title: 'Already Scanned',
               message: res.data.message || 'This QR has already been scanned.',
             } : null));
           } else {
@@ -299,7 +299,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
             setScanResultData((prev) => (prev ? {
               ...prev,
               status: 'DUPLICATE',
-              title: '⚠️ Already Scanned',
+              title: 'Already Scanned',
               message: res.data.message || 'This QR has already been delivered.',
             } : null));
           } else {
@@ -322,7 +322,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       setScanResultData((prev) => (prev ? {
         ...prev,
         status: 'ERROR',
-        title: '⚠️ Scan Failed',
+        title: 'Scan Failed',
         message: errMsg,
       } : null));
     } finally {
@@ -343,7 +343,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       setScannedSessionCount((prev) => prev + count);
       setHudStatus({
         type: 'SUCCESS',
-        message: `✓ Simulated +${count} cans logged!`,
+        message: `Simulated +${count} cans logged!`,
       });
       if (onScanSuccess) onScanSuccess({ count });
     } catch (e) {

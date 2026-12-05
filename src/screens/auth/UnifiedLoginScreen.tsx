@@ -159,6 +159,8 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                   value={phoneOrEmail}
                   onChangeText={setPhoneOrEmail}
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="username"
                   keyboardType="email-address"
                 />
               </View>
@@ -185,6 +187,9 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                   placeholder="Password"
                   placeholderTextColor={COLORS.slate400}
                   secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="password"
                   value={password}
                   onChangeText={setPassword}
                 />

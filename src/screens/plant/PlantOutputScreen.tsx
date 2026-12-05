@@ -18,6 +18,7 @@ import {
   Calendar,
   X,
   Layers,
+  FileText,
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { plantApi } from '../../api/plant';
@@ -186,9 +187,12 @@ export const PlantOutputScreen: React.FC = () => {
             </View>
 
             {item.batch_notes && (
-              <Text style={styles.notesText} numberOfLines={2}>
-                📝 {item.batch_notes}
-              </Text>
+              <View style={styles.notesRow}>
+                <FileText size={12} color={COLORS.slate500} />
+                <Text style={styles.notesText} numberOfLines={2}>
+                  {item.batch_notes}
+                </Text>
+              </View>
             )}
           </View>
         )}
@@ -429,10 +433,16 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     marginTop: 1,
   },
+  notesRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: SPACING.xs,
+  },
   notesText: {
+    flex: 1,
     fontSize: 11,
     color: COLORS.slate600,
-    marginTop: SPACING.xs,
   },
   modalOverlay: {
     flex: 1,

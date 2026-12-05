@@ -74,7 +74,7 @@ import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
-import { AppleCelebrationToast, ToastData } from '../../components/common/AppleCelebrationToast';
+import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
@@ -94,23 +94,6 @@ const MapPinIcon = ({ size = 20, color = '#2563EB' }: { size?: number; color?: s
   </Svg>
 );
 
-const DocSheetIcon = ({ size = 20, color = '#2563EB' }: { size?: number; color?: string }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M5 4C5 2.89543 5.89543 2 7 2H13.8L19 7.2V20C19 21.1046 18.1046 22 17 22H7C5.89543 22 5 21.1046 5 20V4Z"
-      fill={color}
-    />
-    <Path
-      d="M13.8 2V6.2C13.8 6.75228 14.2477 7.2 14.8 7.2H19L13.8 2Z"
-      fill="#FFFFFF"
-      fillOpacity={0.35}
-    />
-    <Rect x="8" y="10.5" width="8" height="1.8" rx="0.9" fill="#FFFFFF" />
-    <Rect x="8" y="14" width="8" height="1.8" rx="0.9" fill="#FFFFFF" />
-    <Rect x="8" y="17.5" width="5" height="1.8" rx="0.9" fill="#FFFFFF" />
-  </Svg>
-);
-
 const BottleBadgeIcon = ({ size = 20, color = '#0891B2' }: { size?: number; color?: string }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Rect x="10" y="2" width="4" height="2" rx="0.8" fill={color} />
@@ -124,27 +107,6 @@ const BottleBadgeIcon = ({ size = 20, color = '#0891B2' }: { size?: number; colo
       d="M12 12.6C12 12.6 10.6 14.1 10.6 15C10.6 15.77 11.23 16.4 12 16.4C12.77 16.4 13.4 15.77 13.4 15C13.4 14.1 12 12.6 12 12.6Z"
       fill={color}
     />
-  </Svg>
-);
-
-const TruckBadgeIcon = ({ size = 20, color = '#16A34A' }: { size?: number; color?: string }) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <Path
-      d="M2 5.5C2 4.67157 2.67157 4 3.5 4H14C14.5523 4 15 4.44772 15 5V15H3.5C2.67157 15 2 14.3284 2 13.5V5.5Z"
-      fill={color}
-    />
-    <Path
-      d="M15 7.5H18.2C18.65 7.5 19.08 7.7 19.38 8.04L21.78 10.74C21.92 10.9 22 11.11 22 11.33V14C22 14.5523 21.5523 15 21 15H15V7.5Z"
-      fill={color}
-    />
-    <Path
-      d="M16.5 9H18.2C18.35 9 18.5 9.08 18.6 9.2L20.2 11.2C20.27 11.28 20.3 11.39 20.3 11.5V11.8H16.5V9Z"
-      fill="#FFFFFF"
-    />
-    <Circle cx="6.5" cy="16.5" r="2.6" fill="#FFFFFF" stroke={color} strokeWidth="1.8" />
-    <Circle cx="6.5" cy="16.5" r="1.1" fill={color} />
-    <Circle cx="17.5" cy="16.5" r="2.6" fill="#FFFFFF" stroke={color} strokeWidth="1.8" />
-    <Circle cx="17.5" cy="16.5" r="1.1" fill={color} />
   </Svg>
 );
 
@@ -441,20 +403,13 @@ interface SettlementRecord {
 
 const DistributorScanCardItem = React.memo(({
   scan,
-  onSelect,
 }: {
   scan: ScanRecord;
-  onSelect: (scan: ScanRecord) => void;
 }) => {
   const isDuplicate = scan.status === 'DUPLICATE' || scan.status === 'ALREADY_SCANNED' || scan.status === 'RESCAN';
 
   return (
-    <NativePressable
-      style={styles.scanCard}
-      onPress={() => onSelect(scan)}
-      hapticType="selection"
-      scaleActive={0.98}
-    >
+    <View style={styles.scanCard}>
       <View style={styles.scanCardLeft}>
         <View style={styles.scanCardTextWrap}>
           <Text style={styles.scanCanId}>{scan.can_id}</Text>
@@ -477,7 +432,7 @@ const DistributorScanCardItem = React.memo(({
         )}
         <Text style={styles.scanTime}>{scan.deliveryTime}</Text>
       </View>
-    </NativePressable>
+    </View>
   );
 });
 
@@ -765,14 +720,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
-  const [selectedRecord, setSelectedRecord] = useState<ScanRecord | null>(null);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
   const [selectedSettlementModal, setSelectedSettlementModal] = useState<SettlementRecord | null>(null);
-  const activeRecordRef = useRef<ScanRecord | null>(null);
-  if (selectedRecord) {
-    activeRecordRef.current = selectedRecord;
-  }
-  const currentRecord = selectedRecord || activeRecordRef.current;
 
   // Profile Form States
   const [profileOrgName, setProfileOrgName] = useState(
@@ -801,14 +750,15 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const triggerToast = useCallback((
     msg: string | ToastData,
     subtitle?: string,
-    options?: { highlight?: string; isCelebration?: boolean }
+    options?: { highlight?: string; isCelebration?: boolean; tone?: ToastTone }
   ) => {
     if (typeof msg === 'string') {
       setToastData({
         title: msg,
         subtitle,
         highlight: options?.highlight,
-        isCelebration: options?.isCelebration ?? (msg.includes('recorded') || msg.includes('🎉') || msg.includes('+')),
+        tone: options?.tone,
+        isCelebration: options?.isCelebration ?? (msg.includes('recorded') || msg.includes('+')),
       });
     } else {
       setToastData(msg);
@@ -1054,7 +1004,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
         // Immediate Duplicate Check (Prevents double counting for the same physical QR)
         if (scannedQrSetRef.current.has(cleanQr)) {
-          scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already delivered!`);
+          scanToast(`Already Scanned: QR (${cleanQr}) was already delivered!`, undefined, { tone: 'warning' });
           return { success: false, already_scanned: true, is_rescan: true, can_id: cleanQr };
         }
         // Live GPS cached by the scanner session (fresh ≤ 60 s, ≤ 200 m) — no new lock per can.
@@ -1063,7 +1013,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
         if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
           scannedQrSetRef.current.delete(cleanQr);
-          scanToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified delivery.');
+          scanToast('GPS Required: Location permission or GPS lock is missing. Please enable location to record verified delivery.', undefined, { tone: 'warning' });
           return {
             success: false,
             code: 'GPS_LOCATION_REQUIRED',
@@ -1073,7 +1023,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
         if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
           scannedQrSetRef.current.delete(cleanQr);
-          scanToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          scanToast(`GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`, undefined, { tone: 'warning' });
           return {
             success: false,
             code: 'GPS_INSUFFICIENT_ACCURACY',
@@ -1151,7 +1101,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         if (isPlantRequired) {
           if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
           const plantMsg = err?.response?.data?.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.';
-          scanToast(`⚠️ ${plantMsg}`);
+          scanToast(`${plantMsg}`, undefined, { tone: 'warning' });
           return {
             success: false,
             plant_scan_required: true,
@@ -1180,7 +1130,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         const errMsg = err?.response?.data?.message || err?.message || 'Delivery scan failed';
         const errCode = err?.response?.data?.code;
         // The scanner shows its own popup for a can from another distributor's zone.
-        if (errCode !== 'DISTRIBUTOR_NOT_ASSIGNED') scanToast(`❌ ${errMsg}`);
+        if (errCode !== 'DISTRIBUTOR_NOT_ASSIGNED') scanToast(`${errMsg}`, undefined, { tone: 'error' });
         return { success: false, message: errMsg, code: errCode };
       } finally {
         inFlightScanCodesRef.current.delete(scanLockKey);
@@ -1206,7 +1156,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
     setShowQrModal(false);
     if (totalScannedInSession > 0) {
       setTimeout(() => {
-        triggerToast(`🎉 Batch of ${totalScannedInSession.toLocaleString()} cans recorded & verified!`);
+        triggerToast(`Batch of ${totalScannedInSession.toLocaleString()} cans recorded & verified!`, undefined, { isCelebration: true });
       }, 400); // Wait for modal to fully close
     } else {
       setToastData(null);
@@ -1236,7 +1186,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         address: profileAddress,
       });
       await refreshProfile().catch(() => null);
-      triggerToast('✓ Distributor profile synced to production!');
+      triggerToast('Distributor profile synced to production!');
       setShowProfileModal(false);
     } catch (e) {
       triggerToast('Failed to save profile');
@@ -1249,7 +1199,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
     if (!oldPassword || !newPassword) return setPasswordError('All fields required');
     try {
       await authApi.changePassword({ current_password: oldPassword, new_password: newPassword });
-      triggerToast('✓ Password updated on production server!');
+      triggerToast('Password updated on production server!');
       setShowChangePasswordModal(false);
       setOldPassword('');
       setNewPassword('');
@@ -1366,14 +1316,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
   const todayLabel = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
-  const uniqueCampaignsCount = useMemo(() => {
-    return new Set(scans.map((s) => s.campaign_title)).size;
-  }, [scans]);
-
-  const uniqueRoutesCount = useMemo(() => {
-    return new Set(scans.map((s) => s.location_name)).size;
-  }, [scans]);
-
   return (
     <SafeAreaView style={styles.safeContainer}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -1428,22 +1370,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
           <View style={styles.unifiedGlassMasterCard}>
             <View style={styles.glassCardSpecularShine} />
 
-            {/* Row 1 */}
             <View style={styles.metricsGridRow}>
-              {/* 1. Active Orders */}
-              <AnimatedGlassMetricTile
-                icon={<DocSheetIcon size={15} color="#2563EB" />}
-                iconBgColor="#EFF6FF"
-                unitText="Batches"
-                unitTextColor="#475569"
-                unitBgColor="#F1F5F9"
-                value={uniqueCampaignsCount}
-                label="Active Orders"
-                delay={0}
-                loading={loading}
-              />
-
-              {/* 2. Delivered Bottles */}
+              {/* Delivered Bottles */}
               <AnimatedGlassMetricTile
                 icon={<BottleBadgeIcon size={16} color="#0891B2" />}
                 iconBgColor="#ECFEFF"
@@ -1452,23 +1380,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 unitBgColor="#F1F5F9"
                 value={scans.length.toLocaleString('en-IN')}
                 label="Delivered Bottles"
-                delay={60}
-                loading={loading}
-              />
-            </View>
-
-            {/* Row 2 */}
-            <View style={styles.metricsGridRow}>
-              {/* 3. Active Routes */}
-              <AnimatedGlassMetricTile
-                icon={<TruckBadgeIcon size={15} color="#16A34A" />}
-                iconBgColor="#F0FDF4"
-                unitText="Routes"
-                unitTextColor="#475569"
-                unitBgColor="#F1F5F9"
-                value={uniqueRoutesCount}
-                label="Active Routes"
-                delay={120}
+                delay={0}
                 loading={loading}
               />
 
@@ -1481,7 +1393,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 unitBgColor="#F5F3FF"
                 value={`₹${(scans.length * 10.00).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`}
                 label="Commission Earned"
-                delay={180}
+                delay={60}
                 loading={loading}
               />
             </View>
@@ -1565,11 +1477,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             ) : (
               <>
                 {displayedScans.map((scan) => (
-                  <DistributorScanCardItem
-                    key={scan.id}
-                    scan={scan}
-                    onSelect={setSelectedRecord}
-                  />
+                  <DistributorScanCardItem key={scan.id} scan={scan} />
                 ))}
 
                 {/* ── Pagination / Lazy Loading Footer ── */}
@@ -1610,7 +1518,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
               <Text style={styles.settlementHeaderTitle}>Settlements</Text>
               <NativePressable
                 style={styles.exportPdfBtn}
-                onPress={() => triggerToast('✓ Exporting official PDF settlement statement...')}
+                onPress={() => triggerToast('Exporting official PDF settlement statement...')}
                 hapticType="impactLight"
                 scaleActive={0.96}
               >
@@ -2153,160 +2061,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
           </View>
         </View>
         </Modal>
-      )}
-
-      {/* ── MODAL 5: SCAN DELIVERY DETAILS (Apple Popped Bottom Sheet) ── */}
-      {currentRecord && (
-        <PoppedBottomSheetModal
-          visible={Boolean(selectedRecord)}
-          onClose={() => setSelectedRecord(null)}
-        >
-          {({ close }) => {
-            const isDuplicate = currentRecord.status === 'ALREADY_SCANNED' || currentRecord.status === 'DUPLICATE';
-            return (
-              <View style={styles.bottomSheetCard}>
-                {/* Specular Shine Overlay */}
-                <View style={styles.sheetCardSpecularShine} pointerEvents="none" />
-
-                {/* Drag Indicator Handle Touch Area */}
-                <View style={styles.sheetHandleTouchArea}>
-                  <View style={styles.sheetHandleIndicator} />
-                </View>
-
-                {/* Header */}
-                <View style={styles.statementSheetHeader}>
-                  <View style={styles.statementSheetHeaderLeft}>
-                    <View style={styles.statementSheetIconSquircle}>
-                      <BottleBadgeIcon size={18} color="#0F172A" />
-                    </View>
-                    <View style={styles.statementSheetHeaderTitles}>
-                      <Text style={styles.statementSheetTitle} numberOfLines={1} ellipsizeMode="tail">
-                        {currentRecord.can_id}
-                      </Text>
-                      <Text style={styles.statementSheetRef} numberOfLines={1} ellipsizeMode="tail">
-                        {currentRecord.campaign_title || 'General Batch'}
-                      </Text>
-                    </View>
-                  </View>
-                  <NativePressable
-                    style={styles.sheetCloseButton}
-                    onPress={close}
-                    hapticType="impactLight"
-                    scaleActive={0.9}
-                  >
-                    <X size={16} color="#64748B" />
-                  </NativePressable>
-                </View>
-
-                <View style={styles.statementModalBody}>
-                  {/* ── Status Banner / Hero Card ── */}
-                  <View style={[styles.statementHeroCard, isDuplicate && { borderColor: '#FDE68A', backgroundColor: '#FFFBEB' }]}>
-                    <View style={styles.sheetHeaderSubRow}>
-                      <View
-                        style={[
-                          styles.sheetDeliveryIconCircle,
-                          isDuplicate && styles.sheetDeliveryIconCircleWarning,
-                          { width: 28, height: 28, borderRadius: 14 }
-                        ]}
-                      >
-                        {isDuplicate ? (
-                          <AlertCircle size={15} color="#D97706" />
-                        ) : (
-                          <Check size={15} color="#059669" />
-                        )}
-                      </View>
-                      <View style={{ flex: 1, marginLeft: 8 }}>
-                        <Text style={[styles.statementHeroLabel, isDuplicate && { color: '#B45309' }]}>
-                          {isDuplicate ? 'DUPLICATE SCAN DETECTED' : 'DELIVERY LOGGED TO PRODUCTION'}
-                        </Text>
-                        <Text style={[styles.statementHeroSubtitle, isDuplicate && { color: '#92400E' }]}>
-                          {isDuplicate
-                            ? `Previously scanned & recorded • ${currentRecord.deliveryTime}`
-                            : `Recorded ${currentRecord.deliveryTime}`}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.minimalStatusPill,
-                          isDuplicate ? styles.appleDuplicatePill : styles.minimalStatusPillSettled,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.minimalStatusDot,
-                            isDuplicate ? styles.duplicateDot : styles.minimalStatusDotSettled,
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.minimalStatusText,
-                            isDuplicate ? styles.appleDuplicateText : styles.minimalStatusTextSettled,
-                          ]}
-                        >
-                          {isDuplicate ? 'Duplicate' : 'Verified'}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* ── Grouped Specs List ── */}
-                  <View style={styles.statementSectionBox}>
-                    <Text style={styles.statementBoxTitle}>DELIVERY SPECIFICATIONS</Text>
-                    
-                    {/* Row 1: Delivery Route */}
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Delivery Route</Text>
-                      <Text style={styles.statementSpecValueBold} numberOfLines={1}>
-                        {cleanLocationDisplay(currentRecord.location_name)}
-                      </Text>
-                    </View>
-
-                    {/* Row 2: Campaign Batch */}
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Campaign Batch</Text>
-                      <Text style={styles.statementSpecValueBold} numberOfLines={1}>
-                        {currentRecord.campaign_title || '—'}
-                      </Text>
-                    </View>
-
-                    {/* Row 3: Can Serial ID */}
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Can Serial ID</Text>
-                      <Text style={styles.statementSpecValueMono}>
-                        {currentRecord.can_id}
-                      </Text>
-                    </View>
-
-                    <View style={styles.statementSpecDivider} />
-
-                    {/* Row 4: Distributor Commission */}
-                    <View style={styles.statementSpecRow}>
-                      <View>
-                        <Text style={styles.statementSpecTotalKey}>Earned Commission</Text>
-                        <Text style={styles.sheetSpecSubLabel}>@ ₹10.00 / verified can</Text>
-                      </View>
-                      <Text style={[styles.statementSpecTotalVal, { color: isDuplicate ? '#94A3B8' : '#059669' }]}>
-                        {isDuplicate ? '₹0.00' : '+₹10.00'}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* ── Full Width Apple Done Button ── */}
-                <View style={styles.statementBottomActionRow}>
-                  <NativePressable
-                    style={styles.statementPrimaryActionBtn}
-                    onPress={close}
-                    hapticType="impactLight"
-                    scaleActive={0.97}
-                  >
-                    <Text style={styles.statementPrimaryActionBtnText}>Close Details</Text>
-                  </NativePressable>
-                </View>
-              </View>
-            );
-          }}
-        </PoppedBottomSheetModal>
       )}
 
       {/* ── MODAL 6: SETTLEMENT STATEMENT & AUDIT BREAKDOWN MODAL ── */}

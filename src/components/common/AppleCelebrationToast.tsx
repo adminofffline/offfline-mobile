@@ -16,8 +16,12 @@ import { NativePressable } from './NativePressable';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
+export type ToastTone = 'success' | 'warning' | 'error';
+
 export interface ToastData {
   title: string;
+  /** Icon/colour of the badge. When omitted it is inferred from the wording. */
+  tone?: ToastTone;
   subtitle?: string;
   highlight?: string;
   isCelebration?: boolean;
@@ -85,7 +89,7 @@ export const AppleCelebrationToast: React.FC<AppleCelebrationToastProps> = ({
   const toastData: ToastData | null = useMemo(() => {
     if (!data) return null;
     if (typeof data === 'string') {
-      const clean = data.replace(/^✓\s*/, '').trim();
+      const clean = data.trim();
       // Auto-extract +X,XXX cans recorded!
       const match = clean.match(/^(\+[\d,]+k?|\+₹[\d,.]+)\s*(.*)/i);
       if (match) {
@@ -100,7 +104,7 @@ export const AppleCelebrationToast: React.FC<AppleCelebrationToastProps> = ({
       }
       return {
         title: clean,
-        isCelebration: clean.includes('🎉') || clean.includes('recorded') || clean.includes('boost'),
+        isCelebration: clean.includes('recorded') || clean.includes('boost'),
       };
     }
     return data;
@@ -267,18 +271,13 @@ export const AppleCelebrationToast: React.FC<AppleCelebrationToastProps> = ({
     return <Text style={styles.titleNavyText}>{toastData.title}</Text>;
   };
 
-  const isWarning = Boolean(
-    toastData.title.includes('⚠️') ||
-    toastData.subtitle?.includes('⚠️') ||
-    toastData.title.toLowerCase().includes('already') ||
-    toastData.title.toLowerCase().includes('pending')
-  );
-  const isError = Boolean(
-    toastData.title.includes('❌') ||
-    toastData.subtitle?.includes('❌') ||
-    toastData.title.toLowerCase().includes('failed') ||
-    toastData.title.toLowerCase().includes('error')
-  );
+  const lowerTitle = toastData.title.toLowerCase();
+  const isError = toastData.tone
+    ? toastData.tone === 'error'
+    : lowerTitle.includes('failed') || lowerTitle.includes('error');
+  const isWarning = !isError && (toastData.tone
+    ? toastData.tone === 'warning'
+    : lowerTitle.includes('already') || lowerTitle.includes('pending'));
 
   return (
     <View style={styles.toastOverlayContainer} pointerEvents="box-none">
@@ -394,7 +393,7 @@ export const AppleCelebrationToast: React.FC<AppleCelebrationToastProps> = ({
           ) : null}
         </View>
 
-        {/* Right Dismiss '✕' Button */}
+        {/* Right dismiss button */}
         <NativePressable
           style={styles.closeBtn}
           onPress={dismiss}

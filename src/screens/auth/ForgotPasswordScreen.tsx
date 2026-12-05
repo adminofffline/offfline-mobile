@@ -98,6 +98,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
                 value={phoneOrEmail}
                 onChangeText={setPhoneOrEmail}
                 autoCapitalize="none"
+                autoCorrect={false}
               />
             </View>
 

@@ -112,11 +112,11 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
 
   const defaultTitle = isSuccess
     ? isPlant
-      ? '✓ Can QR Verified & Bottled'
-      : '✓ Delivery QR Verified'
+      ? 'Can QR Verified & Bottled'
+      : 'Delivery QR Verified'
     : isDuplicate
-    ? '⚠️ Already Scanned'
-    : '❌ Verification Failed';
+    ? 'Already Scanned'
+    : 'Verification Failed';
 
   const defaultMessage = isSuccess
     ? 'Scan successfully verified & logged to live ledger.'

@@ -1,12 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TextInput, TouchableOpacity, ScrollView, SafeAreaView, ActivityIndicator, Alert } from 'react-native';
 import { ArrowLeft, Truck, Check } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../../constants/theme';
 import { authApi } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
-import { lookupLocality } from '../../api/pincode';
 import { emailError } from '../../utils/validation';
-import { AreaAutocompleteInput } from '../../components/AreaAutocompleteInput';
 import { PasswordInput } from '../../components/PasswordInput';
 
 export function DistributorRegisterScreen({ navigation }: any) {
@@ -14,28 +12,13 @@ export function DistributorRegisterScreen({ navigation }: any) {
   
   const [form, setForm] = useState({
     firstName: '', lastName: '', email: '', phone: '', upi: '',
-    pincode: '', area: '', password: '', confirmPwd: ''
+    password: '', confirmPwd: ''
   });
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   
   const setVal = (key: string, val: string) => setForm(p => ({ ...p, [key]: val }));
-  const [areaLoading, setAreaLoading] = useState(false);
-  const areaEditedRef = useRef(false);
-  const lookupIdRef = useRef(0);
-
-  const handlePincode = async (v: string) => {
-    const pin = v.replace(/\D/g, '');
-    setVal('pincode', pin);
-    if (pin.length !== 6) return;
-    const id = ++lookupIdRef.current;
-    setAreaLoading(true);
-    const locality = await lookupLocality(pin);
-    if (id !== lookupIdRef.current) return;
-    setAreaLoading(false);
-    if (locality && !areaEditedRef.current) setVal('area', locality);
-  };
 
   const handleRegister = async () => {
     if (loading) return;
@@ -44,8 +27,6 @@ export function DistributorRegisterScreen({ navigation }: any) {
     const emailProblem = emailError(form.email);
     if (emailProblem) return setError(emailProblem);
     if (!/^\d{10}$/.test(form.phone)) return setError('Please enter a valid 10-digit mobile number');
-    if (!/^\d{6}$/.test(form.pincode)) return setError('Please enter a valid 6-digit pincode');
-    if (!form.area.trim()) return setError('Please enter your area / locality');
     if (!/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(form.upi.trim())) return setError('Please enter a valid Settlement UPI ID (e.g. name@okhdfcbank)');
     if (form.password.length < 6) return setError('Password must be at least 6 characters');
     if (form.password !== form.confirmPwd) return setError('Passwords do not match');
@@ -59,9 +40,6 @@ export function DistributorRegisterScreen({ navigation }: any) {
         upi_id: form.upi.trim(),
         fullName: `${form.firstName.trim()} ${form.lastName.trim()}`.trim(),
         phone: form.phone,
-        pincode: form.pincode,
-        area: form.area.trim(),
-        address: `${form.area.trim()}, Chennai - ${form.pincode}`,
       });
 
       const login = res.data?.token ? await signIn(form.email.trim(), form.password, 'DISTRIBUTOR') : null;
@@ -110,12 +88,12 @@ export function DistributorRegisterScreen({ navigation }: any) {
         <View style={styles.formGroup}>
           <Text style={styles.sectionTitle}>Personal Details</Text>
           <View style={styles.row}>
-            <TextInput style={[styles.input, styles.flex1]} placeholder="First Name" value={form.firstName} onChangeText={v => setVal('firstName', v)} />
+            <TextInput style={[styles.input, styles.flex1]} placeholder="First Name" placeholderTextColor={COLORS.slate400} value={form.firstName} onChangeText={v => setVal('firstName', v)} />
             <View style={{ width: SPACING.md }} />
-            <TextInput style={[styles.input, styles.flex1]} placeholder="Last Name" value={form.lastName} onChangeText={v => setVal('lastName', v)} />
+            <TextInput style={[styles.input, styles.flex1]} placeholder="Last Name" placeholderTextColor={COLORS.slate400} value={form.lastName} onChangeText={v => setVal('lastName', v)} />
           </View>
 
-          <TextInput style={styles.input} placeholder="Email Address" keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={v => setVal('email', v)} />
+          <TextInput style={styles.input} placeholder="Email Address" placeholderTextColor={COLORS.slate400} keyboardType="email-address" autoCapitalize="none" value={form.email} onChangeText={v => setVal('email', v)} />
           
           <TextInput style={styles.input} placeholder="Mobile Number (10 digits)" placeholderTextColor={COLORS.slate400} keyboardType="number-pad" maxLength={10} value={form.phone} onChangeText={v => setVal('phone', v.replace(/\D/g, ''))} />
         </View>
@@ -124,23 +102,6 @@ export function DistributorRegisterScreen({ navigation }: any) {
           <Text style={styles.sectionTitle}>Payment Details</Text>
           <Text style={styles.helperText}>Your delivery earnings are paid to this UPI ID.</Text>
           <TextInput style={styles.input} placeholder="Settlement UPI ID (e.g. name@okhdfcbank)" placeholderTextColor={COLORS.slate400} autoCapitalize="none" autoCorrect={false} value={form.upi} onChangeText={v => setVal('upi', v)} />
-        </View>
-
-        <View style={styles.formGroup}>
-          <Text style={styles.sectionTitle}>Delivery Operating Zone</Text>
-          <AreaAutocompleteInput
-            containerStyle={{ marginBottom: SPACING.sm }}
-            value={form.area}
-            placeholder={areaLoading ? 'Finding area…' : 'Area / Locality (e.g. Anna Nagar)'}
-            onChangeText={v => { areaEditedRef.current = v.length > 0; setVal('area', v); }}
-            onSelect={o => {
-              areaEditedRef.current = true;
-              lookupIdRef.current++; // cancel any pending pincode lookup
-              setAreaLoading(false);
-              setForm(p => ({ ...p, area: o.locality, pincode: o.pincode }));
-            }}
-          />
-          <TextInput style={styles.input} placeholder="Pincode" placeholderTextColor={COLORS.slate400} keyboardType="number-pad" maxLength={6} value={form.pincode} onChangeText={handlePincode} />
         </View>
 
         <View style={styles.formGroup}>

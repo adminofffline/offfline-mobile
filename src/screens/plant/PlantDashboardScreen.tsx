@@ -71,7 +71,7 @@ import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
-import { AppleCelebrationToast, ToastData } from '../../components/common/AppleCelebrationToast';
+import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
@@ -990,14 +990,15 @@ export function PlantDashboardScreen({ navigation }: any) {
   const triggerToast = useCallback((
     msg: string | ToastData,
     subtitle?: string,
-    options?: { highlight?: string; isCelebration?: boolean }
+    options?: { highlight?: string; isCelebration?: boolean; tone?: ToastTone }
   ) => {
     if (typeof msg === 'string') {
       setToastData({
         title: msg,
         subtitle,
         highlight: options?.highlight,
-        isCelebration: options?.isCelebration ?? (msg.includes('cans recorded') || msg.includes('🎉') || msg.includes('+')),
+        tone: options?.tone,
+        isCelebration: options?.isCelebration ?? (msg.includes('cans recorded') || msg.includes('+')),
       });
     } else {
       setToastData(msg);
@@ -1445,7 +1446,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         // Immediate Duplicate Check (Prevents double counting for the same physical QR)
         if (scannedQrSetRef.current.has(cleanQr)) {
-          scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+          scanToast(`Already Scanned: QR (${cleanQr}) was already recorded!`, undefined, { tone: 'warning' });
           return {
             success: false,
             already_scanned: true,
@@ -1460,7 +1461,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         if (!snapshotLoc || typeof snapshotLoc.latitude !== 'number' || typeof snapshotLoc.longitude !== 'number') {
           scannedQrSetRef.current.delete(cleanQr);
-          scanToast('⚠️ GPS Required: Location permission or GPS lock is missing. Please enable location to record verified bottling.');
+          scanToast('GPS Required: Location permission or GPS lock is missing. Please enable location to record verified bottling.', undefined, { tone: 'warning' });
           return {
             success: false,
             code: 'GPS_LOCATION_REQUIRED',
@@ -1470,7 +1471,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         if (typeof snapshotLoc.accuracy === 'number' && snapshotLoc.accuracy > 200) {
           scannedQrSetRef.current.delete(cleanQr);
-          scanToast(`⚠️ GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`);
+          scanToast(`GPS Inaccurate (±${Math.round(snapshotLoc.accuracy)}m > 200m). High-accuracy satellite lock required.`, undefined, { tone: 'warning' });
           return {
             success: false,
             code: 'GPS_INSUFFICIENT_ACCURACY',
@@ -1510,7 +1511,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                 retryErr?.response?.data?.message?.toLowerCase?.()?.includes('already');
 
               if (isDupRetry) {
-                scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+                scanToast(`Already Scanned: QR (${cleanQr}) was already recorded!`, undefined, { tone: 'warning' });
                 return {
                   success: false,
                   already_scanned: true,
@@ -1524,7 +1525,7 @@ export function PlantDashboardScreen({ navigation }: any) {
               const errMsg = retryErr?.response?.data?.message || retryErr?.message || 'Scan verification failed';
               const retryCode = retryErr?.response?.data?.code;
               // The scanner shows its own popup for a can from another plant.
-              if (retryCode !== 'PLANT_MISMATCH') scanToast(`❌ ${errMsg}`);
+              if (retryCode !== 'PLANT_MISMATCH') scanToast(`${errMsg}`, undefined, { tone: 'error' });
               return { success: false, code: retryCode, message: errMsg };
             }
           } else {
@@ -1535,7 +1536,7 @@ export function PlantDashboardScreen({ navigation }: any) {
               apiErr?.response?.data?.message?.toLowerCase?.()?.includes('already');
 
             if (isDup) {
-              scanToast(`⚠️ Already Scanned: QR (${cleanQr}) was already recorded!`);
+              scanToast(`Already Scanned: QR (${cleanQr}) was already recorded!`, undefined, { tone: 'warning' });
               return {
                 success: false,
                 already_scanned: true,
@@ -1548,7 +1549,7 @@ export function PlantDashboardScreen({ navigation }: any) {
             scannedQrSetRef.current.delete(cleanQr);
             const errMsg = apiErr?.response?.data?.message || apiErr?.message || 'Scan verification failed';
             // The scanner shows its own popup for a can from another plant.
-            if (errCode !== 'PLANT_MISMATCH') scanToast(`❌ ${errMsg}`);
+            if (errCode !== 'PLANT_MISMATCH') scanToast(`${errMsg}`, undefined, { tone: 'error' });
             return { success: false, code: errCode, message: errMsg };
           }
         }
@@ -1556,7 +1557,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         const isRescan = Boolean(serverRes?.data?.is_rescan || serverRes?.data?.already_scanned || serverRes?.data?.success === false);
         if (isRescan) {
           const dupCanId = serverRes?.data?.can_id || cleanQr;
-          scanToast(`⚠️ Already Scanned: QR (${dupCanId}) was already recorded!`);
+          scanToast(`Already Scanned: QR (${dupCanId}) was already recorded!`, undefined, { tone: 'warning' });
           return {
             success: false,
             already_scanned: true,
@@ -1620,7 +1621,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         };
         setLedgerRecords((prev) => [newLedgerItem, ...prev.filter((p) => p.id !== logKey)]);
 
-        triggerToast(`✓ Can ${canIdRecorded} verified & bottled!`);
+        triggerToast(`Can ${canIdRecorded} verified & bottled!`);
         return { success: true, can_id: canIdRecorded, current_count: updatedCount };
       } catch (err: any) {
         console.warn('Scan processing error:', err);
@@ -1648,7 +1649,7 @@ export function PlantDashboardScreen({ navigation }: any) {
   const handleCompleteScanSession = useCallback((totalScannedInSession: number) => {
     setShowQrModal(false);
     if (totalScannedInSession > 0) {
-      triggerToast(`🎉 Batch of ${totalScannedInSession} cans recorded & verified!`);
+      triggerToast(`Batch of ${totalScannedInSession} cans recorded & verified!`, undefined, { isCelebration: true });
       apiCache.clear();
       loadProductionData(true).catch(() => {});
     }
@@ -1689,7 +1690,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         }).catch(() => null),
       ]);
       await refreshProfile().catch(() => null);
-      triggerToast('✓ Plant capacity successfully saved!');
+      triggerToast('Plant capacity successfully saved!');
       setShowProfileModal(false);
     } catch (e) {
       triggerToast('Failed to update plant profile');
@@ -1702,7 +1703,7 @@ export function PlantDashboardScreen({ navigation }: any) {
     if (!oldPassword || !newPassword) return setPasswordError('All fields required');
     try {
       await authApi.changePassword({ current_password: oldPassword, new_password: newPassword });
-      triggerToast('✓ Password updated on production server!');
+      triggerToast('Password updated on production server!');
       setShowChangePasswordModal(false);
       setOldPassword('');
       setNewPassword('');
@@ -2451,7 +2452,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                         {currentBottled.toLocaleString('en-IN')} of {currentDetailOrder.quantityNum.toLocaleString('en-IN')} Cans Bottled
                       </Text>
                       <Text style={[styles.sheetProgressRemaining, isCompleted && { color: '#059669' }]}>
-                        {remainingCans > 0 ? `${remainingCans.toLocaleString('en-IN')} left` : 'Completed ✓'}
+                        {remainingCans > 0 ? `${remainingCans.toLocaleString('en-IN')} left` : 'Completed'}
                       </Text>
                     </View>
                   </View>

@@ -28,3 +28,15 @@ test("distributor log = today's deliveries; masked public feed only as fallback"
   assert.match(dist, /distributorApi\.getScans\(\{ today_only: true \}, true\)/);
   assert.match(dist, /if \(!distRes\?\.data\?\.success && Array\.isArray\(auditScans\)/);
 });
+
+test('distributor delivery rows are not tappable and the delivery-details sheet is gone', () => {
+  assert.doesNotMatch(dist, /DELIVERY LOGGED TO PRODUCTION|DELIVERY SPECIFICATIONS/);
+  assert.doesNotMatch(dist, /setSelectedRecord|currentRecord/);
+  assert.match(dist, /<DistributorScanCardItem key=\{scan\.id\} scan=\{scan\} \/>/);
+});
+
+test('distributor dashboard shows no Active Orders / Active Routes tiles', () => {
+  assert.doesNotMatch(dist, /Active Orders|Active Routes|uniqueCampaignsCount|uniqueRoutesCount/);
+  assert.match(dist, /label="Delivered Bottles"/);
+  assert.match(dist, /label="Commission Earned"/);
+});

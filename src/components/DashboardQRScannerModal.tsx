@@ -7,6 +7,7 @@ import {
   SafeAreaView,
   StatusBar,
   Animated,
+  Easing,
   Dimensions,
   Platform,
   Linking,
@@ -117,6 +118,9 @@ export const DashboardQRScannerModal: React.FC<DashboardQRScannerModalProps> = (
   );
 };
 
+/** Scanner fade-out before returning to the dashboard. */
+const SCANNER_EXIT_MS = 240;
+
 const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible'>> = ({
   onClose,
   onScan,
@@ -135,7 +139,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   const [sessionCount, setSessionCount] = useState(0);
   // "Complete Scanning" confirmation popup, and whether a scan request is still running
   // (the batch is only finalized once the last in-flight can has a result).
-  const [showCompleteConfirm, setShowCompleteConfirm] = useState(false);
+  // Complete / X / Back pressed: finish as soon as no scan is still being checked.
+  const [completeRequested, setCompleteRequested] = useState(false);
   const [scanInFlight, setScanInFlight] = useState(false);
   const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
   const [hudFeedback, setHudFeedback] = useState<{
@@ -180,10 +185,23 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     setCameraActive(false);
     setTorch(false);
   }, []);
+  // Exit transition: the camera stops at once, the scanner fades out over the dashboard, and
+  // only then is the parent told to close, so home never appears underneath a half-closed
+  // camera (no overlap / flash when the scanner is dismissed).
+  const exitOpacity = useRef(new Animated.Value(1)).current;
+  const fadeOutThen = useCallback((done: () => void) => {
+    Animated.timing(exitOpacity, {
+      toValue: 0,
+      duration: SCANNER_EXIT_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => done());
+  }, [exitOpacity]);
   const handleClose = useCallback(() => {
+    if (isClosingRef.current) return;
     beginClose();
-    onClose();
-  }, [beginClose, onClose]);
+    fadeOutThen(onClose);
+  }, [beginClose, fadeOutThen, onClose]);
   const [gpsErrorModalData, setGpsErrorModalData] = useState<{
     code: string;
     canId: string;
@@ -240,7 +258,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             ? 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.'
             : 'This QR code has already been scanned and delivered. Each can can only be scanned once by the Distributor.'),
       });
-      flashHud('DUPLICATE', `⚠️ Already Scanned: ${code}`, code);
+      flashHud('DUPLICATE', `Already Scanned: ${code}`, code);
     },
     [isPlant, flashHud]
   );
@@ -331,7 +349,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       // If modal dialog is currently showing, ignore camera stream until user dismisses
       if (duplicateModalData != null || gpsErrorModalData != null || wrongPlantModalData != null) return;
       // Frames are ignored while the operator is confirming completion of the batch.
-      if (showCompleteConfirm && !isManual) return;
+      if (completeRequested && !isManual) return;
 
       const cleanCode = extractCleanQrId(rawVal) || String(rawVal).trim();
       if (!cleanCode || cleanCode.length < 1) return;
@@ -478,7 +496,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             suppressedCodesRef.current.set(cleanCode, Date.now());
             sessionVerifiedRef.current.add(String(canId));
             triggerScanFeedback(canId, sessionVerifiedRef.current.size);
-            flashHud('SUCCESS', `✓ Can ${canId} Verified`, canId);
+            flashHud('SUCCESS', `Can ${canId} Verified`, canId);
           } else {
             // No result means the scan was not processed (handler busy or failed): never count
             // it as verified, so the next read of this can is a real attempt, not a duplicate.
@@ -548,7 +566,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
       }
     },
-    [duplicateModalData, gpsErrorModalData, wrongPlantModalData, showCompleteConfirm, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
+    [duplicateModalData, gpsErrorModalData, wrongPlantModalData, completeRequested, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
   );
 
   processCodeRef.current = processCode;
@@ -612,33 +630,33 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     if (isClosingRef.current) return;
     beginClose();
     ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
-    if (onComplete) {
-      onComplete(sessionCount);
-    } else {
-      onClose();
-    }
-  }, [sessionCount, onComplete, onClose, beginClose]);
+    const count = sessionCount;
+    fadeOutThen(() => {
+      if (onComplete) onComplete(count);
+      else onClose();
+    });
+  }, [sessionCount, onComplete, onClose, beginClose, fadeOutThen]);
 
-  /** "Complete Scanning" / exit: confirm with the live count before finalizing the batch. */
+  /**
+   * Complete / X / Back: finish straight away — no confirmation popup. If a can is still
+   * being checked, the camera stops taking new cans and the scanner finishes the moment
+   * that result is in, so the last can is still counted. With no verified cans it simply
+   * exits.
+   */
   const requestCompleteScanning = useCallback(() => {
     if (isClosingRef.current) return;
     ReactNativeHapticFeedback.trigger('impactMedium', { enableVibrateFallback: true });
     setDuplicateModalData(null);
     setWrongPlantModalData(null);
-    // Nothing verified and nothing still being checked: there is no batch to confirm, so
-    // just exit (no "Complete Scanning? 0 cans" popup).
-    if (sessionVerifiedRef.current.size === 0 && !frameGateRef.current.hasInFlight()) {
-      handleClose();
-      return;
-    }
-    setShowCompleteConfirm(true);
-  }, [handleClose]);
+    setGpsErrorModalData(null);
+    setCompleteRequested(true);
+  }, []);
 
-  const confirmCompleteScanning = useCallback(() => {
-    if (scanInFlight) return; // wait until the last can's result is in
-    setShowCompleteConfirm(false);
-    handleCompleteScanning();
-  }, [scanInFlight, handleCompleteScanning]);
+  useEffect(() => {
+    if (!completeRequested || scanInFlight || isClosingRef.current) return;
+    if (sessionVerifiedRef.current.size === 0) handleClose();
+    else handleCompleteScanning();
+  }, [completeRequested, scanInFlight, handleClose, handleCompleteScanning]);
 
   const handleSwitchCamera = useCallback(() => {
     ReactNativeHapticFeedback.trigger('selection', { enableVibrateFallback: true });
@@ -667,7 +685,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         try {
           await onSimulateBulk(count);
           setSessionCount((prev) => prev + count);
-          flashHud('SUCCESS', `✓ +${count.toLocaleString()} Cans Bulk Logged`);
+          flashHud('SUCCESS', `+${count.toLocaleString()} Cans Bulk Logged`);
           return;
         } catch (e) {}
       }
@@ -768,11 +786,11 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     <Modal
       visible={true}
       animationType="fade"
-      transparent={false}
-      onRequestClose={() => (showCompleteConfirm ? setShowCompleteConfirm(false) : requestCompleteScanning())}
+      transparent
+      onRequestClose={requestCompleteScanning}
       statusBarTranslucent
     >
-      <View style={styles.scannerModalOverlay}>
+      <Animated.View style={[styles.scannerModalOverlay, { opacity: exitOpacity }]}>
         <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
 
         {/* Fullscreen Camera Stream */}
@@ -923,7 +941,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 ]}
                 numberOfLines={1}
               >
-                {hudFeedback.status === 'DUPLICATE' ? `⚠️ ALREADY SCANNED: ${lastScannedCode}` : lastScannedCode}
+                {hudFeedback.status === 'DUPLICATE' ? `ALREADY SCANNED: ${lastScannedCode}` : lastScannedCode}
               </Text>
             </Animated.View>
           )}
@@ -1076,62 +1094,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
           </View>
         )}
 
-        {/* ── 4c. COMPLETE SCANNING CONFIRMATION (live session count) ── */}
-        {showCompleteConfirm && (
-          <View style={styles.duplicateModalBackdrop}>
-            <View style={styles.duplicateModalCard}>
-              <View style={[styles.duplicateIconSquircle, styles.completeIconSquircle]}>
-                <CheckCircle2 size={34} color="#059669" strokeWidth={2.4} />
-              </View>
-
-              <Text style={styles.duplicateModalHeader}>Complete Scanning?</Text>
-
-              <Text style={styles.completeCountValue} accessibilityLiveRegion="polite">
-                {sessionCount.toLocaleString()}
-              </Text>
-              <Text style={styles.completeCountLabel}>
-                {sessionCount === 1 ? 'can verified this session' : 'cans verified this session'}
-              </Text>
-
-              <Text style={styles.duplicateModalBodyText}>
-                {scanInFlight
-                  ? 'Finishing the last scan… the count updates as soon as the server confirms it.'
-                  : sessionCount > 0
-                  ? `This finalizes the batch of ${sessionCount.toLocaleString()} verified ${sessionCount === 1 ? 'can' : 'cans'} and closes the scanner.`
-                  : 'No cans have been verified in this session. You can keep scanning or exit the scanner.'}
-              </Text>
-
-              <View style={styles.duplicateActionsRow}>
-                <TouchableOpacity
-                  style={[styles.duplicateScanNextButton, scanInFlight && styles.completeButtonDisabled]}
-                  onPress={confirmCompleteScanning}
-                  disabled={scanInFlight}
-                  activeOpacity={0.82}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: scanInFlight }}
-                >
-                  <Check size={16} color="#FFFFFF" strokeWidth={2.6} />
-                  <Text style={styles.duplicateScanNextButtonText}>
-                    {sessionCount > 0 ? `Complete Batch (${sessionCount.toLocaleString()})` : 'Exit Scanner'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.duplicateDismissButton}
-                  onPress={() => {
-                    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
-                    setShowCompleteConfirm(false);
-                  }}
-                  activeOpacity={0.82}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.duplicateDismissButtonText}>Keep Scanning</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        )}
-
         {/* ── 5. PROMINENT GPS LOCATION REQUIRED POPUP MODAL ── */}
         {gpsErrorModalData && (
           <View style={styles.duplicateModalBackdrop}>
@@ -1184,7 +1146,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             </View>
           </View>
         )}
-      </View>
+      </Animated.View>
     </Modal>
   );
 };
@@ -1639,27 +1601,6 @@ const styles = StyleSheet.create({
   },
 
   // ── Duplicate Already Scanned Modal Styles ──
-  completeIconSquircle: {
-    backgroundColor: 'rgba(5, 150, 105, 0.12)',
-  },
-  completeCountValue: {
-    fontSize: 44,
-    fontWeight: '800',
-    color: '#059669',
-    textAlign: 'center',
-    marginTop: 4,
-    fontVariant: ['tabular-nums'],
-  },
-  completeCountLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6B7280',
-    textAlign: 'center',
-    marginBottom: 10,
-  },
-  completeButtonDisabled: {
-    opacity: 0.5,
-  },
   duplicateModalBackdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(5, 10, 14, 0.85)',

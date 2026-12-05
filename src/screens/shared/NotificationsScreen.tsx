@@ -7,7 +7,7 @@ import {
   RefreshControl,
   SafeAreaView,
 } from 'react-native';
-import { Bell, ArrowLeft, CheckCheck } from 'lucide-react-native';
+import { Bell, ArrowLeft, CheckCheck, MapPin } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { notificationsApi } from '../../api/notifications';
 import apiCache from '../../api/cache';
@@ -169,7 +169,10 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ naviga
                 </View>
                 <Text style={styles.notifMessage}>{item.message}</Text>
                 {item.location_name && (
-                  <Text style={styles.notifLocation}>📍 {item.location_name}</Text>
+                  <View style={styles.notifLocationRow}>
+                    <MapPin size={11} color={COLORS.slate500} />
+                    <Text style={styles.notifLocation}>{item.location_name}</Text>
+                  </View>
                 )}
               </View>
             </NativePressable>
@@ -318,11 +321,16 @@ const styles = StyleSheet.create({
     color: COLORS.slate600,
     lineHeight: 16,
   },
+  notifLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
   notifLocation: {
     fontSize: 10,
     fontWeight: '600',
     color: COLORS.slate500,
-    marginTop: 4,
   },
   emptyContainer: {
     alignItems: 'center',

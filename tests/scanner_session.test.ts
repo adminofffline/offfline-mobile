@@ -161,29 +161,27 @@ for (const [name, src] of Object.entries(screens)) {
     assert.match(src, /scannerOpenRef\.current = showQrModal;/);
     const h = handlerOf(src);
     assert.match(h, /const scanToast: typeof triggerToast = \(\.\.\.args\) => \{\s*if \(scannerOpenRef\.current\) triggerToast\(\.\.\.args\);/);
-    const direct = h.match(/triggerToast\((`[^`]*`|'[^']*')/g) || [];
-    for (const call of direct) assert.match(call, /^triggerToast\([`']✓/, `ungated toast: ${call}`);
-    assert.ok(/scanToast\(`❌ \$\{errMsg\}`\)/.test(h), 'server errors (e.g. QR_NOT_FOUND) go through the gate');
+    // Only success toasts may bypass the gate; warnings/errors carry an explicit tone.
+    const direct = h.match(/triggerToast\([^;]*\);/g) || [];
+    assert.ok(direct.length > 0, 'success toast is shown directly');
+    for (const call of direct) assert.doesNotMatch(call, /tone: '(warning|error)'/, `ungated toast: ${call}`);
+    assert.ok(/scanToast\(`\$\{errMsg\}`, undefined, \{ tone: 'error' \}\)/.test(h), 'server errors (e.g. QR_NOT_FOUND) go through the gate');
+    assert.doesNotMatch(h, /[⚠❌🎉✓]/u, 'no emoji in scan toasts (the toast draws an SVG icon)');
   });
 }
 
 // ── D. Complete Scanning confirmation ─────────────────────────────────────────
-test('D1. Complete / X / back / "Done Scanning" all open the confirmation popup', () => {
+test('D1. Complete / X / back / "Done Scanning" all finish through requestCompleteScanning', () => {
   assert.match(modal, /onPress=\{requestCompleteScanning\}\s*activeOpacity=\{0\.75\}/, 'dock Complete button');
   assert.match(modal, /onPress=\{requestCompleteScanning\}\s*hapticType="impactLight"/, 'header X');
-  assert.match(modal, /onRequestClose=\{\(\) => \(showCompleteConfirm \? setShowCompleteConfirm\(false\) : requestCompleteScanning\(\)\)\}/);
+  assert.match(modal, /onRequestClose=\{requestCompleteScanning\}/, 'Android back');
   assert.equal((modal.match(/^\s*requestCompleteScanning\(\);$/gm) || []).length, 2, 'both "Done Scanning" buttons');
-  assert.equal((modal.match(/onPress=\{handleCompleteScanning\}/g) || []).length, 0, 'nothing finalizes without confirmation');
 });
 
-test('D2. Popup shows the live count and finalizes only after the last in-flight scan', () => {
-  assert.match(modal, /Complete Scanning\?/);
-  assert.match(modal, /\{sessionCount\.toLocaleString\(\)\}/);
-  assert.match(modal, /Complete Batch \(\$\{sessionCount\.toLocaleString\(\)\}\)/);
-  assert.match(modal, /disabled=\{scanInFlight\}/);
-  assert.match(modal, /if \(scanInFlight\) return; \/\/ wait until the last can's result is in/);
-  assert.match(modal, /Keep Scanning/);
-  assert.match(processCodeBody, /if \(showCompleteConfirm && !isManual\) return;/, 'camera paused while confirming');
+test('D2. No "Complete Scanning?" popup: finishes directly, after the last in-flight scan', () => {
+  assert.doesNotMatch(modal, /Complete Scanning\?|showCompleteConfirm|confirmCompleteScanning/);
+  assert.match(modal, /if \(!completeRequested \|\| scanInFlight \|\| isClosingRef\.current\) return;\s*if \(sessionVerifiedRef\.current\.size === 0\) handleClose\(\);\s*else handleCompleteScanning\(\);/);
+  assert.match(processCodeBody, /if \(completeRequested && !isManual\) return;/, 'camera takes no new cans once finishing');
 });
 
 test('D3. Live count increments once per distinct verified can', () => {
@@ -230,10 +228,4 @@ test('E3. Camera decodes a 720p stream; cans waiting on a GPS lock share one req
   assert.match(modal, /format=\{cameraFormat\}/);
   assert.match(ctx, /if \(!pendingScanFixRef\.current\) \{/);
   assert.match(ctx, /\.then\(\(fresh\) => \(isUsableScanFix\(fresh\) \? fresh : null\)\)/, 'shared lock still enforces the GPS rule');
-});
-
-test('D4. With 0 verified cans and nothing in flight, exiting skips the "Complete Scanning?" popup', () => {
-  const start = modal.indexOf('const requestCompleteScanning = useCallback(');
-  const body = modal.slice(start, modal.indexOf('}, [handleClose]);', start));
-  assert.match(body, /if \(sessionVerifiedRef\.current\.size === 0 && !frameGateRef\.current\.hasInFlight\(\)\) \{\s*handleClose\(\);\s*return;\s*\}\s*setShowCompleteConfirm\(true\);/);
 });

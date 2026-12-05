@@ -89,7 +89,7 @@ export const PlantBatchesScreen: React.FC = () => {
       try {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
       } catch (e) {}
-      setCapacityMessage('✓ Water Plant capacity & labeling capability updated!');
+      setCapacityMessage('Water Plant capacity & labeling capability updated!');
     } catch (err: any) {
       setCapacityMessage('Failed to update capacity profile');
     } finally {

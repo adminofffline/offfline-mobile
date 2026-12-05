@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   QrCode,
   Droplets,
+  CalendarDays,
 } from 'lucide-react-native';
 import { PlantBottlingOrder } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
@@ -158,8 +159,9 @@ export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
                 </View>
               </View>
               <View style={styles.timelineRow}>
+                <CalendarDays size={13} color={COLORS.slate500} />
                 <Text style={styles.timelineText}>
-                  📅 Production Window: {order.startDate} — {order.endDate}
+                  Production Window: {order.startDate} — {order.endDate}
                 </Text>
               </View>
             </View>
@@ -344,9 +346,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginTop: SPACING.sm,
   },
   timelineText: {
+    flex: 1,
     ...TYPOGRAPHY.xs,
     fontWeight: '600',
     color: COLORS.slate600,
