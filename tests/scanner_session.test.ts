@@ -189,3 +189,11 @@ test('D2. Popup shows the live count and finalizes only after the last in-flight
 test('D3. Live count increments once per distinct verified can', () => {
   assert.match(processCodeBody, /sessionVerifiedRef\.current\.add\(String\(canId\)\);\s*triggerScanFeedback\(canId, sessionVerifiedRef\.current\.size\);/);
 });
+
+test('E1. Speed: scan locks release as soon as the request finishes (no hold-off before the next can)', () => {
+  assert.match(processCodeBody, /finally \{[\s\S]*?isProcessingRef\.current = false;\s*\}/);
+  assert.doesNotMatch(processCodeBody, /setTimeout\(\(\) => \{\s*isProcessingRef\.current = false;/, 'modal lock released without delay');
+  for (const [name, src] of Object.entries(screens)) {
+    assert.doesNotMatch(handlerOf(src), /setTimeout\(\(\) => \{\s*isScanningRef\.current = false;/, `${name} handler lock released without delay`);
+  }
+});

@@ -1175,9 +1175,11 @@ export function DistributorDashboardScreen({ navigation }: any) {
         scanToast(`❌ ${errMsg}`);
         return { success: false, message: errMsg, code: err?.response?.data?.code };
       } finally {
-        setTimeout(() => {
-          isScanningRef.current = false;
-        }, 1000);
+        // Release at once. A 1 s hold-off outlived the scanner's own lock, so the next can
+        // read in that window came back "Scan not recorded" and then sat out a 2.5 s cooldown.
+        // Duplicate reads of the same can are blocked by the scanner's frame gate and the
+        // scannedQr sets above.
+        isScanningRef.current = false;
       }
     },
     [getScanFix, profileAddress]

@@ -524,9 +524,10 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       } finally {
         frameGateRef.current.end(frameKeys);
         if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
-        setTimeout(() => {
-          isProcessingRef.current = false;
-        }, 750);
+        // Release at once: repeat frames of this can are already dropped by the frame gate
+        // (2.5 s per-code cooldown) and the accepted-can suppression, so a hold-off here only
+        // delayed the NEXT can by 750 ms.
+        isProcessingRef.current = false;
       }
     },
     [duplicateModalData, gpsErrorModalData, wrongPlantModalData, showCompleteConfirm, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
