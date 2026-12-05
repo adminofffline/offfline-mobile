@@ -71,7 +71,6 @@ import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
 import { LiquidGlassNavBar } from '../../components/LiquidGlassNavBar';
-import { PoppedBottomSheetModal } from '../../components/PoppedBottomSheetModal';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
@@ -79,6 +78,12 @@ import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWord
 import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
+import {
+  DISTRIBUTOR_RATE_PER_CAN,
+  formatSettlementAmount,
+  readDistributorSettlements,
+  type DistributorSettlement as SettlementRecord,
+} from './distributorSettlements';
 
 const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(64, Math.floor((width - 48) / 4));
@@ -389,7 +394,6 @@ interface ScanRecord {
   location_name: string;
   scanDay: string;
   deliveryTime: string;
-  payout_amount: number;
   status: string;
 }
 
@@ -406,26 +410,11 @@ function mapDistributorScan(scan: any, index: number, fromAudit = false): ScanRe
     deliveryTime: scannedAt
       ? new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
       : '11:30 AM',
-    payout_amount: fromAudit ? 1.50 : Number(scan.payout_amount || scan.ratePerBottle || 1.50),
     status: 'VERIFIED',
   };
 }
 
 const SCAN_HISTORY_LIMIT = 1000;
-
-interface SettlementRecord {
-  id: string;
-  campaignTitle: string;
-  brandName: string;
-  bottlesCount: number;
-  commission: number;
-  deliveryDate: string;
-  deliveryTime?: string;
-  locationTitle?: string;
-  gpsCoords?: string;
-  ipAddress?: string;
-  settlementStatus: 'SETTLED' | 'PROCESSING' | 'PENDING';
-}
 
 const DistributorScanCardItem = React.memo(({
   scan,
@@ -466,18 +455,12 @@ const DistributorSettlementCardItem = React.memo(({
   record,
   isExpanded,
   onToggle,
-  onViewModal,
 }: {
   record: SettlementRecord;
   isExpanded: boolean;
   onToggle: (id: string) => void;
-  onViewModal: (record: SettlementRecord) => void;
 }) => {
-  const isSettled = record.settlementStatus === 'SETTLED';
   const displayTitle = formatCampaignTitle(record.campaignTitle);
-  const commVal = Number(record?.commission) || 0;
-  const bottlesVal = Number(record?.bottlesCount) || 0;
-  const formattedAmount = `+₹${commVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
     <View style={[styles.settlementCardContainer, isExpanded && styles.settlementCardContainerExpanded]}>
@@ -498,7 +481,7 @@ const DistributorSettlementCardItem = React.memo(({
 
         <View style={styles.settlementCardRight}>
           <View style={styles.settlementAmountChevronRow}>
-            <Text style={styles.settlementCardAmount}>{formattedAmount}</Text>
+            <Text style={styles.settlementCardAmount}>{formatSettlementAmount(record.netAmount)}</Text>
             <ChevronDown
               size={14}
               color={isExpanded ? '#0F172A' : '#94A3B8'}
@@ -508,74 +491,16 @@ const DistributorSettlementCardItem = React.memo(({
         </View>
       </NativePressable>
 
-      {/* Accordion Expandable Content */}
       {isExpanded && (
-        <View style={styles.settlementAccordionContent}>
-          {/* Reference ID & Status */}
-          <View style={styles.settlementAccordionHeaderRow}>
-            <Text style={styles.settlementAccordionRefText} numberOfLines={1}>
-              Ref: <Text style={styles.settlementAccordionRefMono}>{record.id}</Text>
-            </Text>
-            <View
-              style={[
-                styles.minimalStatusPill,
-                isSettled ? styles.minimalStatusPillSettled : styles.minimalStatusPillPending,
-              ]}
-            >
-              <View
-                style={[
-                  styles.minimalStatusDot,
-                  isSettled ? styles.minimalStatusDotSettled : styles.minimalStatusDotPending,
-                ]}
-              />
-              <Text
-                style={[
-                  styles.minimalStatusText,
-                  isSettled ? styles.minimalStatusTextSettled : styles.minimalStatusTextPending,
-                ]}
-              >
-                {isSettled ? 'Settled' : 'Pending Verification'}
-              </Text>
-            </View>
+        <View style={styles.settlementDateTime}>
+          <View style={styles.settlementSpecCol}>
+            <Text style={styles.settlementSpecLabel}>Date</Text>
+            <Text style={styles.settlementSpecVal}>{record.paidDate ?? record.deliveryDate}</Text>
           </View>
-
-          {/* Unified Clean 2-Column Specs Inset */}
-          <View style={styles.settlementSpecsInset}>
-            <View style={styles.settlementSpecGridRow}>
-              <View style={styles.settlementSpecCol}>
-                <Text style={styles.settlementSpecLabel}>VOLUME</Text>
-                <Text style={styles.settlementSpecVal}>{bottlesVal.toLocaleString('en-IN')} Cans (20L)</Text>
-              </View>
-              <View style={styles.settlementSpecCol}>
-                <Text style={styles.settlementSpecLabel}>DELIVERY RATE</Text>
-                <Text style={[styles.settlementSpecVal, { color: '#059669' }]}>₹1.50 / can</Text>
-              </View>
-            </View>
-
-            <View style={styles.settlementSpecDivider} />
-
-            <View style={styles.settlementSpecGridRow}>
-              <View style={styles.settlementSpecCol}>
-                <Text style={styles.settlementSpecLabel}>HUB</Text>
-                <Text style={styles.settlementSpecVal} numberOfLines={1}>{cleanLocationDisplay(record.locationTitle || 'Distribution Hub')}</Text>
-              </View>
-              <View style={styles.settlementSpecCol}>
-                <Text style={styles.settlementSpecLabel}>SETTLEMENT TIME</Text>
-                <Text style={styles.settlementSpecVal}>{record.deliveryTime || '11:00 AM'}</Text>
-              </View>
-            </View>
+          <View style={styles.settlementSpecCol}>
+            <Text style={styles.settlementSpecLabel}>Time</Text>
+            <Text style={styles.settlementSpecVal}>{record.deliveryTime || '—'}</Text>
           </View>
-
-          {/* Action Button: Minimal Apple Pill */}
-          <NativePressable
-            style={styles.settlementViewStatementBtn}
-            onPress={() => onViewModal(record)}
-            hapticType="impactLight"
-            scaleActive={0.97}
-          >
-            <Text style={styles.settlementViewStatementBtnText}>View Full Statement</Text>
-            <ChevronRight size={13} color="#64748B" />
-          </NativePressable>
         </View>
       )}
     </View>
@@ -584,24 +509,25 @@ const DistributorSettlementCardItem = React.memo(({
 
 interface DateSettlementGroup {
   date: string;
-  totalIncome: number;
+  totalIncome: number | null;
   count: number;
   settlements: SettlementRecord[];
 }
 
 const groupSettlementsByDate = (records: SettlementRecord[]): DateSettlementGroup[] => {
-  const groupsMap = new Map<string, { totalIncome: number; settlements: SettlementRecord[] }>();
+  const groupsMap = new Map<string, { totalIncome: number | null; settlements: SettlementRecord[] }>();
   if (!Array.isArray(records)) return [];
 
   records.forEach((record) => {
     if (!record) return;
     const rawDate = (record.deliveryDate || 'Recent').trim();
     const existing = groupsMap.get(rawDate);
-    const amt = Number(record.commission) || 0;
     if (!existing) {
-      groupsMap.set(rawDate, { totalIncome: amt, settlements: [record] });
+      groupsMap.set(rawDate, { totalIncome: record.netAmount, settlements: [record] });
     } else {
-      existing.totalIncome += amt;
+      existing.totalIncome = existing.totalIncome === null || record.netAmount === null
+        ? null
+        : existing.totalIncome + record.netAmount;
       existing.settlements.push(record);
     }
   });
@@ -632,20 +558,13 @@ const DistributorDateSettlementGroupCard = React.memo(({
   onToggle,
   expandedSettlementId,
   onToggleSettlement,
-  onViewModal,
 }: {
   group: DateSettlementGroup;
   isExpanded: boolean;
   onToggle: () => void;
   expandedSettlementId: string | null;
   onToggleSettlement: (id: string) => void;
-  onViewModal: (record: SettlementRecord) => void;
 }) => {
-  const formattedIncome = `₹${group.totalIncome.toLocaleString('en-IN', {
-    minimumFractionDigits: group.totalIncome % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}`;
-
   return (
     <View style={[styles.dateGroupContainer, isExpanded && styles.dateGroupContainerExpanded]}>
       {/* Date Header: Collapsible Toggle */}
@@ -668,7 +587,7 @@ const DistributorDateSettlementGroupCard = React.memo(({
         </View>
 
         <View style={styles.dateGroupRight}>
-          <Text style={styles.dateGroupRightIncomeVal}>{formattedIncome}</Text>
+          <Text style={styles.dateGroupRightIncomeVal}>{formatSettlementAmount(group.totalIncome)}</Text>
           <View style={[styles.dateGroupChevronCircle, isExpanded && styles.dateGroupChevronCircleExpanded]}>
             <ChevronDown
               size={13}
@@ -688,7 +607,6 @@ const DistributorDateSettlementGroupCard = React.memo(({
               record={record}
               isExpanded={expandedSettlementId === record.id}
               onToggle={onToggleSettlement}
-              onViewModal={onViewModal}
             />
           ))}
         </View>
@@ -756,7 +674,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
-  const [selectedSettlementModal, setSelectedSettlementModal] = useState<SettlementRecord | null>(null);
 
   // Profile Form States
   const [profileOrgName, setProfileOrgName] = useState(
@@ -876,111 +793,10 @@ export function DistributorDashboardScreen({ navigation }: any) {
       setScannedQrUrls(initialScannedUrls);
       scannedQrUrlsRef.current = initialScannedUrls;
 
-      // 2. Map Real Settlements from Production (strictly isolate DISTRIBUTOR role)
-      const now = new Date();
-      const currentHour = now.getHours();
-      const isEodCutoffPassedToday = currentHour >= 22; // 10:00 PM EOD
-      const todayStartOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const todayDateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-      
-      const serverSettlements: SettlementRecord[] = [];
-
-      const rawSettlements = settRes?.data?.settlements || (Array.isArray(settRes?.data) ? settRes?.data : []);
-      if (Array.isArray(rawSettlements) && rawSettlements.length > 0) {
-        rawSettlements.forEach((s: any) => {
-          // Strictly isolate for DISTRIBUTOR role! Exclude PRESS / PLANT records
-          const payeeType = String(s.payeeType || s.payee_role || s.role || s.entityType || '').toUpperCase();
-          if (payeeType && payeeType !== 'DISTRIBUTOR' && (payeeType.includes('PRESS') || payeeType.includes('PLANT'))) {
-            return;
-          }
-
-          const rawAmount = s.grossAmount ?? s.netPayout ?? s.amount;
-          const parsedAmount = typeof rawAmount === 'number'
-            ? rawAmount
-            : Number(String(rawAmount || '').replace(/[^0-9.]/g, '')) || 0;
-
-          const bCount = Number(s.bottlesFilled || s.completedQuantity || s.scans_count || s.total_scans || 100);
-          const locTitle = String(s.locationTitle || s.locationName || s.location || s.hub_name || 'Chennai Central Hub');
-          const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
-                              (s.latitude && s.longitude && !isNaN(Number(s.latitude)) && !isNaN(Number(s.longitude)));
-          const gpsStr = s.gpsCoords || (hasValidGps ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : 'GPS coordinates not recorded');
-
-          // Distributor commission is ₹1.50 / can (or specified amount)
-          const parsedCommission = parsedAmount > 0 ? parsedAmount : bCount * 1.50;
-
-          const rawDate = s.settlementDate || s.deliveryDate || s.created_at || s.settledAt;
-          const d = rawDate ? new Date(rawDate) : null;
-          const formattedDate = d && !isNaN(d.getTime())
-            ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
-            : String(rawDate || todayDateStr).replace(/^Today,\s*/i, '');
-          const dTime = s.deliveryTime || (d && !isNaN(d.getTime())
-            ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            : '12:00 PM');
-
-          serverSettlements.push({
-            id: String(s.id || s._id || `SET_${Math.random().toString().slice(-4)}`),
-            campaignTitle: String(s.campaignTitle || s.campaign_title || s.campaign_name || 'Distributor Batch'),
-            brandName: String(s.entityName || s.payeeName || s.brand_name || 'Logistics Partner'),
-            bottlesCount: bCount,
-            commission: parsedCommission,
-            deliveryDate: formattedDate,
-            deliveryTime: dTime,
-            locationTitle: locTitle,
-            gpsCoords: gpsStr,
-            ipAddress: String(s.ipAddress || s.ip || '127.0.0.1 (Local Node)'),
-            settlementStatus: String(s.status || s.settlementStatus || '').toUpperCase().includes('PAID') || String(s.status || s.settlementStatus || '').toUpperCase().includes('SETTLED') ? 'SETTLED' : 'PENDING',
-          });
-        });
+      const settlements = settRes?.data?.settlements ?? settRes?.data;
+      if (Array.isArray(settlements)) {
+        setLedgerRecords(readDistributorSettlements(settlements));
       }
-
-      // 3. Synthesize dynamic settlements from verified scans grouped by date + campaign
-      const scanSettlements: SettlementRecord[] = [];
-      const scansByDateAndCamp = new Map<string, { count: number; title: string; loc: string; dateStr: string; totalPayout: number }>();
-      mappedScans.forEach((sc) => {
-        const t = sc.campaign_title || 'Commercial Delivery Batch';
-        const dStr = todayDateStr;
-        const key = `${dStr}__${t}`;
-        const ex = scansByDateAndCamp.get(key);
-        const pVal = sc.payout_amount || 1.50;
-        if (!ex) {
-          scansByDateAndCamp.set(key, { count: 1, title: t, loc: sc.location_name, dateStr: dStr, totalPayout: pVal });
-        } else {
-          ex.count += 1;
-          ex.totalPayout += pVal;
-        }
-      });
-
-      let sIdx = 0;
-      scansByDateAndCamp.forEach((val) => {
-        scanSettlements.push({
-          id: `SET_DIST_SCAN_${sIdx}`,
-          campaignTitle: val.title,
-          brandName: 'Logistics Partner',
-          bottlesCount: val.count,
-          commission: val.totalPayout > 0 ? val.totalPayout : val.count * 1.50,
-          deliveryDate: val.dateStr,
-          deliveryTime: '11:00 AM',
-          locationTitle: val.loc || 'Chennai Central Hub',
-          gpsCoords: 'GPS coordinates not recorded',
-          ipAddress: '127.0.0.1 (Local Node)',
-          settlementStatus: 'SETTLED',
-        });
-        sIdx++;
-      });
-
-      // Merge server records + scan records (100% real data, deduplicated)
-      const combined = [...serverSettlements, ...scanSettlements];
-      const seenSettlementIds = new Set<string>();
-      const productionSettlements: SettlementRecord[] = [];
-
-      combined.forEach((rec) => {
-        if (!seenSettlementIds.has(rec.id)) {
-          seenSettlementIds.add(rec.id);
-          productionSettlements.push(rec);
-        }
-      });
-
-      setLedgerRecords(productionSettlements);
     } catch (e) {
       console.warn('Failed to load distributor data:', e);
     } finally {
@@ -1095,7 +911,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
           const canId = res.data.can_id || (cleanQr.startsWith('CAN-') ? cleanQr : `CAN-${cleanQr.slice(-6).toUpperCase()}`);
           const scannedAt = Date.now();
           const formattedDeliveryTime = new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
-          const payoutVal = Number(res.data.rate_per_unit || res.data.gross_amount || 10.00);
 
           const newScan: ScanRecord = {
             id: res.data.scan_id || `SCN_${Date.now()}_${Math.random()}`,
@@ -1106,29 +921,11 @@ export function DistributorDashboardScreen({ navigation }: any) {
             location_name: res.data.location_name || 'Chennai Central Hub',
             scanDay: getScanDay(scannedAt),
             deliveryTime: formattedDeliveryTime,
-            payout_amount: payoutVal,
             status: 'VERIFIED',
           };
 
           setScans((prev) => [newScan, ...prev]);
           setScannerCount(updatedUrls.size);
-
-          // Add to distributor ledger
-          const todayDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-          const newLedgerItem: SettlementRecord = {
-            id: `DIST-${Date.now().toString().slice(-4)}`,
-            campaignTitle: res.data.campaign_title || res.data.campaign?.title || 'Live Delivery Batch',
-            brandName: res.data.brand_name || res.data.campaign?.brand || 'Offfline Advertiser',
-            bottlesCount: 1,
-            commission: payoutVal > 0 ? payoutVal : 10.00,
-            deliveryDate: todayDateStr,
-            deliveryTime: formattedDeliveryTime,
-            locationTitle: profileAddress || 'Chennai Central Hub',
-            gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
-            ipAddress: '127.0.0.1 (Local Node)',
-            settlementStatus: 'SETTLED',
-          };
-          setLedgerRecords((prev) => [newLedgerItem, ...prev]);
 
           return res.data;
         }
@@ -1178,7 +975,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         inFlightScanCodesRef.current.delete(scanLockKey);
       }
     },
-    [getScanFix, profileAddress]
+    [getScanFix]
   );
 
   const handleSimulateBulkDistributor = useCallback(
@@ -1281,47 +1078,20 @@ export function DistributorDashboardScreen({ navigation }: any) {
     setSettlementFilter((prev) => (prev === 'SETTLED' ? 'ALL' : 'SETTLED'));
   }, []);
 
-  const filteredLedgerRecords = useMemo(() => {
-    if (settlementFilter === 'SETTLED') {
-      return ledgerRecords.filter(
-        (r) =>
-          r.settlementStatus === 'SETTLED' ||
-          (r as any).status === 'SETTLED' ||
-          (r as any).status === 'PAID'
-      );
-    }
-    return ledgerRecords;
-  }, [ledgerRecords, settlementFilter]);
+  const settledRecords = useMemo(
+    () => ledgerRecords.filter((record) => record.settlementStatus === 'SETTLED'),
+    [ledgerRecords]
+  );
+  const filteredLedgerRecords = settlementFilter === 'SETTLED' ? settledRecords : ledgerRecords;
+  const settlementDateGroups = useMemo(
+    () => groupSettlementsByDate(filteredLedgerRecords),
+    [filteredLedgerRecords]
+  );
 
-  const displayedSettlements = useMemo(() => {
-    return filteredLedgerRecords.slice(0, settlementsLimit);
-  }, [filteredLedgerRecords, settlementsLimit]);
-
-  const settlementDateGroups = useMemo(() => {
-    return groupSettlementsByDate(filteredLedgerRecords);
-  }, [filteredLedgerRecords]);
-
-  const { totalSettledAmount, settledCount } = useMemo(() => {
-    let settled = 0;
-    let sCount = 0;
-
-    ledgerRecords.forEach((r) => {
-      const isSettled =
-        r.settlementStatus === 'SETTLED' ||
-        (r as any).status === 'SETTLED' ||
-        (r as any).status === 'PAID';
-      const amt = Number(r.commission) || 0;
-      if (isSettled) {
-        settled += amt;
-        sCount++;
-      }
-    });
-
-    return {
-      totalSettledAmount: settled,
-      settledCount: sCount,
-    };
-  }, [ledgerRecords]);
+  const settledCount = settledRecords.length;
+  const totalSettledAmount = settledRecords.reduce<number | null>((total, record) => (
+    total === null || record.netAmount === null ? null : total + record.netAmount
+  ), 0);
 
   // Smooth Infinite Scroll Lazy Loading
   const handleScroll = useCallback(
@@ -1418,11 +1188,11 @@ export function DistributorDashboardScreen({ navigation }: any) {
               <AnimatedGlassMetricTile
                 icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
                 iconBgColor="#F5F3FF"
-                unitText="₹10 / can"
+                unitText={formatSettlementAmount(DISTRIBUTOR_RATE_PER_CAN) + ' / can'}
                 unitTextColor="#7C3AED"
                 unitBgColor="#F5F3FF"
-                value={`₹${(scans.length * 10.00).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`}
-                label="Commission Earned"
+                value={`₹${(scans.length * DISTRIBUTOR_RATE_PER_CAN).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`}
+                label="Estimated Commission"
                 delay={60}
                 loading={loading}
               />
@@ -1592,10 +1362,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
                 {/* Amount */}
                 <Text style={styles.settlementAmountSettled} numberOfLines={1} adjustsFontSizeToFit>
-                  ₹{totalSettledAmount.toLocaleString('en-IN', {
-                    minimumFractionDigits: totalSettledAmount % 1 === 0 ? 0 : 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatSettlementAmount(totalSettledAmount)}
                 </Text>
 
                 {/* Subtext */}
@@ -1668,7 +1435,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
                         onToggle={() => handleToggleDateGroup(group.date, true)}
                         expandedSettlementId={expandedSettlementId}
                         onToggleSettlement={handleToggleSettlement}
-                        onViewModal={setSelectedSettlementModal}
                       />
                     );
                   })}
@@ -2067,126 +1833,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
         </Modal>
       )}
 
-      {/* ── MODAL 6: SETTLEMENT STATEMENT & AUDIT BREAKDOWN MODAL ── */}
-      {selectedSettlementModal && (
-        <PoppedBottomSheetModal
-          visible={Boolean(selectedSettlementModal)}
-          onClose={() => setSelectedSettlementModal(null)}
-        >
-          {({ close }) => {
-            const isSettled = selectedSettlementModal.settlementStatus === 'SETTLED';
-            const displayTitle = formatCampaignTitle(selectedSettlementModal.campaignTitle);
-
-            return (
-              <View style={styles.bottomSheetCard}>
-                <View style={styles.sheetCardSpecularShine} pointerEvents="none" />
-                <View style={styles.sheetHandleTouchArea}>
-                  <View style={styles.sheetHandleIndicator} />
-                </View>
-
-                {/* Header */}
-                <View style={styles.statementSheetHeader}>
-                  <View style={styles.statementSheetHeaderLeft}>
-                    <View style={styles.statementSheetIconSquircle}>
-                      <FileText size={18} color="#0F172A" />
-                    </View>
-                    <View style={styles.statementSheetHeaderTitles}>
-                      <Text style={styles.statementSheetTitle}>Settlement Statement</Text>
-                      <Text style={styles.statementSheetRef}>Ref ID: {selectedSettlementModal.id}</Text>
-                    </View>
-                  </View>
-                  <NativePressable
-                    style={styles.sheetCloseButton}
-                    onPress={close}
-                    hapticType="impactLight"
-                    scaleActive={0.9}
-                  >
-                    <X size={16} color="#64748B" />
-                  </NativePressable>
-                </View>
-
-                <View style={styles.statementModalBody}>
-                  {/* Hero Amount Card */}
-                  <View style={styles.statementHeroCard}>
-                    <Text style={styles.statementHeroLabel}>NET DISBURSED PAYOUT</Text>
-                    <Text style={styles.statementHeroAmount}>
-                      +₹{selectedSettlementModal.commission.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Text>
-                    <View style={styles.statementHeroMetaRow}>
-                      <Text style={styles.statementHeroSubtitle} numberOfLines={1}>
-                        {displayTitle} • {selectedSettlementModal.brandName}
-                      </Text>
-                      <View
-                        style={[
-                          styles.minimalStatusPill,
-                          isSettled ? styles.minimalStatusPillSettled : styles.minimalStatusPillPending,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.minimalStatusDot,
-                            isSettled ? styles.minimalStatusDotSettled : styles.minimalStatusDotPending,
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.minimalStatusText,
-                            isSettled ? styles.minimalStatusTextSettled : styles.minimalStatusTextPending,
-                          ]}
-                        >
-                          {isSettled ? 'Settled' : 'Pending'}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  {/* Section 1: Itemized Summary */}
-                  <View style={styles.statementSectionBox}>
-                    <Text style={styles.statementBoxTitle}>ITEMIZED BREAKDOWN</Text>
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>SAC Code / Service</Text>
-                      <Text style={styles.statementSpecValueBold}>998361 (Water Media)</Text>
-                    </View>
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Verified Delivery Volume</Text>
-                      <Text style={styles.statementSpecValueBold}>{selectedSettlementModal.bottlesCount.toLocaleString('en-IN')} × 20L Cans</Text>
-                    </View>
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Distributor Delivery Rate</Text>
-                      <Text style={[styles.statementSpecValueBold, { color: '#059669' }]}>₹1.50 / Can</Text>
-                    </View>
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Gross Distribution Value</Text>
-                      <Text style={styles.statementSpecValueBold}>₹{selectedSettlementModal.commission.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</Text>
-                    </View>
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecKey}>Tax / TDS Compliance</Text>
-                      <Text style={styles.statementSpecValueMuted}>Auto-Reconciled (TDS 2%)</Text>
-                    </View>
-                    <View style={styles.statementSpecDivider} />
-                    <View style={styles.statementSpecRow}>
-                      <Text style={styles.statementSpecTotalKey}>Total Net Disbursed</Text>
-                      <Text style={styles.statementSpecTotalVal}>₹{selectedSettlementModal.commission.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* ── Full Width Apple Done Button ── */}
-                <View style={styles.statementBottomActionRow}>
-                  <NativePressable
-                    style={styles.statementPrimaryActionBtn}
-                    onPress={close}
-                    hapticType="impactLight"
-                    scaleActive={0.97}
-                  >
-                    <Text style={styles.statementPrimaryActionBtnText}>Done</Text>
-                  </NativePressable>
-                </View>
-              </View>
-            );
-          }}
-        </PoppedBottomSheetModal>
-      )}
     </SafeAreaView>
   );
 }
@@ -2980,7 +2626,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
 
-  // ── Settlement Accordion & Statement Styles ──
+  // ── Settlement Details ──
   settlementCardContainer: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -3004,84 +2650,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  settlementAccordionContent: {
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    paddingTop: 12,
-    backgroundColor: '#FAFCFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    gap: 12,
-  },
-  settlementAccordionHeaderRow: {
+  settlementDateTime: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  settlementAccordionRefText: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
-    flex: 1,
-    marginRight: 8,
-  },
-  settlementAccordionRefMono: {
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  minimalStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-    borderRadius: 999,
-    flexShrink: 0,
-  },
-  minimalStatusPillSettled: {
-    backgroundColor: '#ECFDF5',
-    borderWidth: 1,
-    borderColor: '#A7F3D0',
-  },
-  minimalStatusPillPending: {
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  minimalStatusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  minimalStatusDotSettled: {
-    backgroundColor: '#059669',
-  },
-  minimalStatusDotPending: {
-    backgroundColor: '#D97706',
-  },
-  minimalStatusText: {
-    fontSize: 10.5,
-    fontWeight: '600',
-  },
-  minimalStatusTextSettled: {
-    color: '#065F46',
-  },
-  minimalStatusTextPending: {
-    color: '#92400E',
-  },
-  settlementSpecsInset: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    padding: 14,
-  },
-  settlementSpecGridRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
     gap: 16,
+    paddingHorizontal: 16,
+    paddingBottom: 14,
   },
   settlementSpecCol: {
     flex: 1,
@@ -3100,173 +2673,13 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     lineHeight: 16,
   },
-  settlementSpecDivider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 12,
-  },
-  settlementViewStatementBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-  },
-  settlementViewStatementBtnText: {
-    color: '#0F172A',
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
 
   // ── Statement Modal Styles ──
-  statementSheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingBottom: 12,
-  },
-  statementSheetHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-    minWidth: 0,
-    marginRight: 12,
-  },
-  statementSheetIconSquircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  statementSheetHeaderTitles: {
-    flex: 1,
-    minWidth: 0,
-  },
-  statementSheetTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  statementSheetRef: {
-    fontSize: 11,
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    color: '#64748B',
-    marginTop: 1,
-    flexShrink: 1,
-  },
-  statementModalBody: {
-    gap: 10,
-  },
-  statementHeroCard: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    padding: 14,
-  },
-  statementHeroLabel: {
-    fontSize: 9.5,
-    fontWeight: '600',
-    color: '#64748B',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  statementHeroAmount: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#0F172A',
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-    marginVertical: 4,
-  },
-  statementHeroMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  statementHeroSubtitle: {
-    fontSize: 11.5,
-    color: '#64748B',
-    fontWeight: '500',
-    flex: 1,
-  },
-  statementSectionBox: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 12,
-    padding: 12,
-    gap: 6,
-  },
-  statementBoxTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-    marginBottom: 4,
-  },
-  statementSpecRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  statementSpecKey: {
-    fontSize: 11.5,
-    color: '#64748B',
-    fontWeight: '400',
-  },
-  statementSpecValueBold: {
-    fontSize: 11.5,
-    color: '#0F172A',
-    fontWeight: '600',
-  },
-  statementSpecValueMuted: {
-    fontSize: 11.5,
-    color: '#94A3B8',
-    fontWeight: '500',
-  },
   statementSpecValueMono: {
     fontSize: 11,
     color: '#0F172A',
     fontWeight: '600',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  statementSpecDivider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
-    marginVertical: 6,
-  },
-  statementSpecTotalKey: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  statementSpecTotalVal: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#0F172A',
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-  },
-  statementBottomActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
   statementSecondaryActionBtn: {
     flex: 1,
@@ -3284,28 +2697,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#0F172A',
-  },
-  statementPrimaryActionBtn: {
-    flex: 1,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
-  },
-  statementPrimaryActionBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  sheetCloseButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
   },
   settleBadgeTextGreen: {
     color: '#047857',
@@ -3872,44 +3263,6 @@ const styles = StyleSheet.create({
   bottomSheetBackdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(15, 23, 42, 0.12)',
-  },
-  bottomSheetCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    paddingTop: 12,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    borderWidth: 1.5,
-    borderColor: '#F1F5F9',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 16 },
-    shadowOpacity: 0.16,
-    shadowRadius: 32,
-    elevation: 25,
-    overflow: 'hidden',
-  },
-  sheetCardSpecularShine: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 70,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-  },
-  sheetHandleTouchArea: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 4,
-    paddingBottom: 16,
-  },
-  sheetHandleIndicator: {
-    width: 48,
-    height: 5.5,
-    borderRadius: 3,
-    backgroundColor: '#94A3B8',
   },
   sheetHeaderRow: {
     flexDirection: 'row',
