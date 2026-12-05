@@ -625,8 +625,14 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     ReactNativeHapticFeedback.trigger('impactMedium', { enableVibrateFallback: true });
     setDuplicateModalData(null);
     setWrongPlantModalData(null);
+    // Nothing verified and nothing still being checked: there is no batch to confirm, so
+    // just exit (no "Complete Scanning? 0 cans" popup).
+    if (sessionVerifiedRef.current.size === 0 && !frameGateRef.current.hasInFlight()) {
+      handleClose();
+      return;
+    }
     setShowCompleteConfirm(true);
-  }, []);
+  }, [handleClose]);
 
   const confirmCompleteScanning = useCallback(() => {
     if (scanInFlight) return; // wait until the last can's result is in

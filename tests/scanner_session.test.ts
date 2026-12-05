@@ -231,3 +231,9 @@ test('E3. Camera decodes a 720p stream; cans waiting on a GPS lock share one req
   assert.match(ctx, /if \(!pendingScanFixRef\.current\) \{/);
   assert.match(ctx, /\.then\(\(fresh\) => \(isUsableScanFix\(fresh\) \? fresh : null\)\)/, 'shared lock still enforces the GPS rule');
 });
+
+test('D4. With 0 verified cans and nothing in flight, exiting skips the "Complete Scanning?" popup', () => {
+  const start = modal.indexOf('const requestCompleteScanning = useCallback(');
+  const body = modal.slice(start, modal.indexOf('}, [handleClose]);', start));
+  assert.match(body, /if \(sessionVerifiedRef\.current\.size === 0 && !frameGateRef\.current\.hasInFlight\(\)\) \{\s*handleClose\(\);\s*return;\s*\}\s*setShowCompleteConfirm\(true\);/);
+});
