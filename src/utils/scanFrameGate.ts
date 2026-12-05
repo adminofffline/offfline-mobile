@@ -9,6 +9,11 @@
  */
 
 export const FRAME_COOLDOWN_MS = 2500;
+/**
+ * Different cans that may be verified at the same time. The camera no longer waits for one
+ * server reply before reading the next can; it waits only when this many are already running.
+ */
+export const MAX_CONCURRENT_SCANS = 3;
 
 export interface ScanFrameGate {
   /** True when a camera frame for this code may start a scan now. */
@@ -19,12 +24,15 @@ export interface ScanFrameGate {
   end(keys: string[]): void;
   /** True while any scan request is running. */
   hasInFlight(): boolean;
+  /** Number of scan requests running (one per can, whatever number of keys it has). */
+  activeCount(): number;
   reset(): void;
 }
 
 export function createScanFrameGate(cooldownMs: number = FRAME_COOLDOWN_MS): ScanFrameGate {
   const lastTriggered = new Map<string, number>();
   const inFlight = new Set<string>();
+  let active = 0;
   const clean = (keys: string[]) => keys.filter((k) => typeof k === 'string' && k.length > 0);
 
   return {
@@ -39,6 +47,7 @@ export function createScanFrameGate(cooldownMs: number = FRAME_COOLDOWN_MS): Sca
         lastTriggered.set(k, now);
         inFlight.add(k);
       }
+      active += 1;
       if (lastTriggered.size > 200) {
         lastTriggered.forEach((t, k) => {
           if (now - t > Math.max(15000, cooldownMs)) lastTriggered.delete(k);
@@ -46,14 +55,20 @@ export function createScanFrameGate(cooldownMs: number = FRAME_COOLDOWN_MS): Sca
       }
     },
     end(keys) {
-      for (const k of clean(keys)) inFlight.delete(k);
+      const ks = clean(keys);
+      if (ks.some((k) => inFlight.has(k))) active = Math.max(0, active - 1);
+      for (const k of ks) inFlight.delete(k);
     },
     hasInFlight() {
       return inFlight.size > 0;
     },
+    activeCount() {
+      return active;
+    },
     reset() {
       lastTriggered.clear();
       inFlight.clear();
+      active = 0;
     },
   };
 }

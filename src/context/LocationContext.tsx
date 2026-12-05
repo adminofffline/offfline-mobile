@@ -129,14 +129,23 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [location]);
 
   const getCurrentPositionRef = useRef(getCurrentPosition);
+  const pendingScanFixRef = useRef<Promise<GpsCoordinates | null> | null>(null);
   getCurrentPositionRef.current = getCurrentPosition;
   const getScanFix = useCallback(async (): Promise<GpsCoordinates | null> => {
     // Fast path: the live watch keeps this fresh while the scanner is open — no new GPS lock per can.
     const cached = lastKnownLocationRef.current;
     if (isUsableScanFix(cached)) return cached;
-    // No usable cached fix (not yet locked, too old or too coarse): take a real lock.
-    const fresh = await getCurrentPositionRef.current();
-    return isUsableScanFix(fresh) ? fresh : null;
+    // No usable cached fix (not yet locked, too old or too coarse): take a real lock. Cans
+    // scanned while that lock is being taken share it instead of each starting their own.
+    if (!pendingScanFixRef.current) {
+      pendingScanFixRef.current = getCurrentPositionRef
+        .current()
+        .then((fresh) => (isUsableScanFix(fresh) ? fresh : null))
+        .finally(() => {
+          pendingScanFixRef.current = null;
+        });
+    }
+    return pendingScanFixRef.current;
   }, []);
 
   const requestPermission = useCallback(async (): Promise<boolean> => {

@@ -720,7 +720,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
-  const isScanningRef = useRef(false);
+  // Codes whose scan request is running. Different cans verify in parallel (rapid scanning);
+  // only a second request for the SAME can is refused while the first is in flight.
+  const inFlightScanCodesRef = useRef<Set<string>>(new Set());
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'scan-reports' | 'settlement-report'>('scan-reports');
@@ -1023,8 +1025,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // ── Real Camera & Vision Code Burst Scanner Handlers (Web Parity) ──
   const handleRealQrScanned = useCallback(
     async (scannedCode: string) => {
-      if (isScanningRef.current) return;
-      isScanningRef.current = true;
+      const scanLockKey = extractCleanQrId(scannedCode) || String(scannedCode).trim();
+      if (!scanLockKey || inFlightScanCodesRef.current.has(scanLockKey)) return;
+      inFlightScanCodesRef.current.add(scanLockKey);
       // Error/duplicate toasts only while the scanner is open: a request that resolves after
       // the operator exited must not surface a stale popup (e.g. a false "No registered can").
       const scanToast: typeof triggerToast = (...args) => {
@@ -1172,14 +1175,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
         // Allow retry on non-duplicate errors
         if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
         const errMsg = err?.response?.data?.message || err?.message || 'Delivery scan failed';
-        scanToast(`❌ ${errMsg}`);
-        return { success: false, message: errMsg, code: err?.response?.data?.code };
+        const errCode = err?.response?.data?.code;
+        // The scanner shows its own popup for a can from another distributor's zone.
+        if (errCode !== 'DISTRIBUTOR_NOT_ASSIGNED') scanToast(`❌ ${errMsg}`);
+        return { success: false, message: errMsg, code: errCode };
       } finally {
-        // Release at once. A 1 s hold-off outlived the scanner's own lock, so the next can
-        // read in that window came back "Scan not recorded" and then sat out a 2.5 s cooldown.
-        // Duplicate reads of the same can are blocked by the scanner's frame gate and the
-        // scannedQr sets above.
-        isScanningRef.current = false;
+        inFlightScanCodesRef.current.delete(scanLockKey);
       }
     },
     [getScanFix, profileAddress]

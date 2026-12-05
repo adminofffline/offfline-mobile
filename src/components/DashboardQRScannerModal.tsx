@@ -15,6 +15,7 @@ import {
 import {
   Camera as VisionCamera,
   useCameraDevice,
+  useCameraFormat,
   useCameraPermission,
   useCodeScanner,
 } from 'react-native-vision-camera';
@@ -39,7 +40,7 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
 import { useLocation } from '../context/LocationContext';
 import { extractCleanQrId, toCanonicalQrUrl, isValidQrId } from '../utils/locationProfiles';
-import { createScanFrameGate } from '../utils/scanFrameGate';
+import { createScanFrameGate, MAX_CONCURRENT_SCANS } from '../utils/scanFrameGate';
 
 const { width } = Dimensions.get('window');
 const SCAN_FRAME_SIZE = Math.min(width - 64, 270);
@@ -189,10 +190,16 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     message: string;
   } | null>(null);
   const [isRetryingGps, setIsRetryingGps] = useState(false);
-  const [wrongPlantModalData, setWrongPlantModalData] = useState<{ canId: string; message: string } | null>(null);
+  const [wrongPlantModalData, setWrongPlantModalData] = useState<{ canId: string; message: string; title?: string } | null>(null);
   const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => Promise<void>) | null>(null);
 
   const cameraDevice = useCameraDevice(cameraPosition);
+  // QR detection runs on every video frame: a 720p stream is decoded far faster than the
+  // device's default (often 4K) and a QR held in the viewfinder is still read reliably.
+  const cameraFormat = useCameraFormat(cameraDevice, [
+    { videoResolution: { width: 1280, height: 720 } },
+    { fps: 30 },
+  ]);
   // Frame de-duplication: per-code 2.5 s cooldown + in-flight lock (utils/scanFrameGate).
   const frameGateRef = useRef(createScanFrameGate());
   // Distinct cans verified in this scanner session (drives the live count).
@@ -200,7 +207,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   const sessionScannedCodesRef = useRef<Set<string>>(new Set());
   const sessionScannedUrlsRef = useRef<Set<string>>(new Set());
   const verifiedCanIdsRef = useRef<Set<string>>(new Set());
-  const isProcessingRef = useRef(false);
   // Codes whose result was just shown (duplicate popup, wrong-plant rejection). They stay
   // ignored while the camera keeps seeing them, so the popup does not reopen on the next
   // frame after "Scan Next Bottle". Released once the code is out of view for a moment.
@@ -358,12 +364,12 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         return;
       }
 
-      // One scan request at a time from the camera. Checked outside try/finally so a dropped
-      // frame can never release the lock held by the request that is still running.
-      if (isProcessingRef.current && !isManual) return;
+      // Rapid scanning: different cans are verified in parallel (up to MAX_CONCURRENT_SCANS),
+      // so the camera never sits idle waiting for one server reply. The same can is still
+      // never sent twice (frame gate in-flight lock + cooldown above).
+      if (!isManual && frameGateRef.current.activeCount() >= MAX_CONCURRENT_SCANS) return;
 
       frameGateRef.current.begin(frameKeys);
-      isProcessingRef.current = true;
       setScanInFlight(true);
       try {
 
@@ -432,6 +438,22 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
               setLastScannedCode(cleanCode);
               setWrongPlantModalData({ canId: cleanCode, message: res.message || 'This can is allocated to a different plant.' });
               flashHud('ERROR', 'Wrong plant: this can is allocated to another plant', cleanCode);
+              return;
+            }
+
+            // 4b. Can's delivery zone is assigned to another distributor: same rule — retrying
+            // the sticker can never succeed, so explain it once in a popup (the full message,
+            // not a truncated banner) and ignore the can while it stays in view.
+            if (res.success === false && res.code === 'DISTRIBUTOR_NOT_ASSIGNED') {
+              suppressedCodesRef.current.set(cleanCode, Date.now());
+              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+              setLastScannedCode(cleanCode);
+              setWrongPlantModalData({
+                canId: cleanCode,
+                title: 'Not Your Delivery Zone',
+                message: res.message || 'This can belongs to a delivery zone assigned to another distributor.',
+              });
+              flashHud('ERROR', 'Not your delivery zone', cleanCode);
               return;
             }
 
@@ -524,10 +546,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       } finally {
         frameGateRef.current.end(frameKeys);
         if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
-        // Release at once: repeat frames of this can are already dropped by the frame gate
-        // (2.5 s per-code cooldown) and the accepted-can suppression, so a hold-off here only
-        // delayed the NEXT can by 750 ms.
-        isProcessingRef.current = false;
       }
     },
     [duplicateModalData, gpsErrorModalData, wrongPlantModalData, showCompleteConfirm, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
@@ -756,6 +774,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
           <VisionCamera
             style={StyleSheet.absoluteFill}
             device={cameraDevice}
+            format={cameraFormat}
             isActive={cameraActive}
             codeScanner={codeScanner}
             torch={torch && cameraPosition === 'back' ? 'on' : 'off'}
@@ -1007,7 +1026,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 <AlertTriangle size={34} color="#DC2626" strokeWidth={2.5} />
               </View>
 
-              <Text style={[styles.duplicateModalHeader, styles.wrongPlantHeader]}>Not Your Plant's Can</Text>
+              <Text style={[styles.duplicateModalHeader, styles.wrongPlantHeader]}>{wrongPlantModalData.title || "Not Your Plant's Can"}</Text>
 
               <View style={styles.duplicateCodePill}>
                 <QrCode size={13} color="#D97706" />

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { isUsableScanFix, SCAN_FIX_MAX_AGE_MS, SCAN_FIX_MAX_ACCURACY_M } from '../src/utils/scanGpsFix.ts';
-import { createScanFrameGate, FRAME_COOLDOWN_MS } from '../src/utils/scanFrameGate.ts';
+import { createScanFrameGate, FRAME_COOLDOWN_MS, MAX_CONCURRENT_SCANS } from '../src/utils/scanFrameGate.ts';
 
 const read = (p: string) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf8');
 const modal = read('src/components/DashboardQRScannerModal.tsx');
@@ -66,8 +66,8 @@ test('A4. getScanFix: cached fix only when usable, otherwise a real lock, otherw
   const start = ctx.indexOf('const getScanFix = useCallback(');
   const body = ctx.slice(start, ctx.indexOf('}, []);', start));
   assert.match(body, /if \(isUsableScanFix\(cached\)\) return cached;/);
-  assert.match(body, /const fresh = await getCurrentPositionRef\.current\(\);/);
-  assert.match(body, /return isUsableScanFix\(fresh\) \? fresh : null;/);
+  assert.match(body, /pendingScanFixRef\.current = getCurrentPositionRef\s*\.current\(\)/);
+  assert.match(body, /\.then\(\(fresh\) => \(isUsableScanFix\(fresh\) \? fresh : null\)\)/);
 });
 
 for (const [name, src] of Object.entries(screens)) {
@@ -128,7 +128,7 @@ test('B5. Scanner: frame gate runs before the session-duplicate popup; lock chec
   const gateAt = processCodeBody.indexOf('if (!isManual && !frameGateRef.current.canProcess(frameKeys)) return;');
   const dupAt = processCodeBody.indexOf('showDuplicatePopup(cleanCode);');
   assert.ok(gateAt > 0 && dupAt > gateAt, 'repeat frames must be dropped before the duplicate check');
-  const lockAt = processCodeBody.indexOf('if (isProcessingRef.current && !isManual) return;');
+  const lockAt = processCodeBody.indexOf('if (!isManual && frameGateRef.current.activeCount() >= MAX_CONCURRENT_SCANS) return;');
   const tryAt = processCodeBody.indexOf('try {', lockAt);
   assert.ok(lockAt > 0 && tryAt > lockAt, 'a dropped frame must not run the finally that releases the lock');
   assert.match(processCodeBody, /finally \{\s*frameGateRef\.current\.end\(frameKeys\);/);
@@ -190,10 +190,44 @@ test('D3. Live count increments once per distinct verified can', () => {
   assert.match(processCodeBody, /sessionVerifiedRef\.current\.add\(String\(canId\)\);\s*triggerScanFeedback\(canId, sessionVerifiedRef\.current\.size\);/);
 });
 
-test('E1. Speed: scan locks release as soon as the request finishes (no hold-off before the next can)', () => {
-  assert.match(processCodeBody, /finally \{[\s\S]*?isProcessingRef\.current = false;\s*\}/);
-  assert.doesNotMatch(processCodeBody, /setTimeout\(\(\) => \{\s*isProcessingRef\.current = false;/, 'modal lock released without delay');
+test('E1. Speed: no lock hold-off before the next can', () => {
+  assert.doesNotMatch(modal, /isProcessingRef/, 'single-flight modal lock removed');
+  assert.doesNotMatch(processCodeBody, /setTimeout\(\(\) => \{[^}]*= false;/, 'no delayed lock release');
   for (const [name, src] of Object.entries(screens)) {
-    assert.doesNotMatch(handlerOf(src), /setTimeout\(\(\) => \{\s*isScanningRef\.current = false;/, `${name} handler lock released without delay`);
+    assert.doesNotMatch(src, /isScanningRef/, `${name}: single-flight handler lock removed`);
   }
+});
+
+test('E2. Rapid scanning: different cans verify in parallel (capped), the same can never twice', () => {
+  const g = createScanFrameGate(2500);
+  const a = ['A', 'url/A'];
+  const b = ['B', 'url/B'];
+  const T = 1_000_000;
+  g.begin(a, T);
+  assert.equal(g.activeCount(), 1);
+  assert.equal(g.canProcess(a, T + 10), false, 'same can blocked while in flight');
+  assert.equal(g.canProcess(b, T + 10), true, 'a different can is not blocked by A');
+  g.begin(b, T + 10);
+  assert.equal(g.activeCount(), 2);
+  g.end(a);
+  g.end(a); // a second end for the same can does not under-count
+  assert.equal(g.activeCount(), 1);
+  g.end(b);
+  assert.equal(g.activeCount(), 0);
+  g.begin(a, T); g.reset();
+  assert.equal(g.activeCount(), 0);
+  assert.equal(MAX_CONCURRENT_SCANS, 3);
+  assert.match(processCodeBody, /if \(!isManual && frameGateRef\.current\.activeCount\(\) >= MAX_CONCURRENT_SCANS\) return;/);
+  for (const [name, src] of Object.entries(screens)) {
+    const h = handlerOf(src);
+    assert.match(h, /if \(!scanLockKey \|\| inFlightScanCodesRef\.current\.has\(scanLockKey\)\) return;/, `${name}: per-can lock`);
+    assert.match(h, /finally \{\s*inFlightScanCodesRef\.current\.delete\(scanLockKey\);\s*\}/, `${name}: lock released in finally`);
+  }
+});
+
+test('E3. Camera decodes a 720p stream; cans waiting on a GPS lock share one request', () => {
+  assert.match(modal, /useCameraFormat\(cameraDevice, \[\s*\{ videoResolution: \{ width: 1280, height: 720 \} \},\s*\{ fps: 30 \},?\s*\]\)/);
+  assert.match(modal, /format=\{cameraFormat\}/);
+  assert.match(ctx, /if \(!pendingScanFixRef\.current\) \{/);
+  assert.match(ctx, /\.then\(\(fresh\) => \(isUsableScanFix\(fresh\) \? fresh : null\)\)/, 'shared lock still enforces the GPS rule');
 });

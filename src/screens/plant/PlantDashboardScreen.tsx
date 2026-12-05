@@ -884,7 +884,9 @@ export function PlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
-  const isScanningRef = useRef(false);
+  // Codes whose scan request is running. Different cans verify in parallel (rapid scanning);
+  // only a second request for the SAME can is refused while the first is in flight.
+  const inFlightScanCodesRef = useRef<Set<string>>(new Set());
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'work-orders' | 'settlement-report'>('work-orders');
@@ -1407,8 +1409,9 @@ export function PlantDashboardScreen({ navigation }: any) {
   // ── Real Camera & Vision Code Burst Scanner Handlers (Web Parity) ──
   const handleRealQrScanned = useCallback(
     async (scannedCode: string) => {
-      if (isScanningRef.current) return;
-      isScanningRef.current = true;
+      const scanLockKey = extractCleanQrId(scannedCode) || String(scannedCode).trim();
+      if (!scanLockKey || inFlightScanCodesRef.current.has(scanLockKey)) return;
+      inFlightScanCodesRef.current.add(scanLockKey);
       // Error/duplicate toasts only while the scanner is open: a request that resolves after
       // the operator exited must not surface a stale popup (e.g. a false "No registered can").
       const scanToast: typeof triggerToast = (...args) => {
@@ -1611,7 +1614,7 @@ export function PlantDashboardScreen({ navigation }: any) {
       } catch (err: any) {
         console.warn('Scan processing error:', err);
       } finally {
-        isScanningRef.current = false;
+        inFlightScanCodesRef.current.delete(scanLockKey);
       }
     },
     [selectedScanCampaign, orders, currentUser, plantProfileName, getScanFix, currentLocationDisplay, bottledDispatchedCans, campaignsLookup, triggerToast]
