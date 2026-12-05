@@ -229,3 +229,21 @@ test('E3. Camera decodes a 720p stream; cans waiting on a GPS lock share one req
   assert.match(ctx, /if \(!pendingScanFixRef\.current\) \{/);
   assert.match(ctx, /\.then\(\(fresh\) => \(isUsableScanFix\(fresh\) \? fresh : null\)\)/, 'shared lock still enforces the GPS rule');
 });
+
+test('E4. A blocked QR does not prevent the next eligible QR in the frame from starting', () => {
+  const start = modal.indexOf('onCodeScanned: (codes, frame) => {');
+  const end = modal.indexOf('\n    },', start);
+  assert.ok(start > 0 && end > start);
+  const callback = modal.slice(start + 'onCodeScanned: '.length, end) + '\n}';
+  const attempts: string[] = [];
+  const handleFrame = new Function('isClosingRef', 'isMountedRef', 'processCode', 'return (' + callback + ');')(
+    { current: false },
+    { current: true },
+    (code: string) => {
+      attempts.push(code);
+      return code !== 'CAN-HELD';
+    },
+  );
+  handleFrame([{ value: 'CAN-HELD' }, { value: 'CAN-NEXT' }, { value: 'CAN-OTHER' }], null);
+  assert.deepEqual(attempts, ['CAN-HELD', 'CAN-NEXT']);
+});

@@ -57,7 +57,7 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl, CHENNAI_ZONE_LABELS } from '../../utils/locationProfiles';
+import { extractCleanQrId, toCanonicalQrUrl } from '../../utils/locationProfiles';
 import { plantApi } from '../../api/plant';
 import { brandApi } from '../../api/brand';
 import { adminApi } from '../../api/admin';
@@ -76,6 +76,8 @@ import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(64, Math.floor((width - 48) / 4));
+const DEFAULT_PLANT_LOCATION = 'Chennai';
+const DASHBOARD_SIDE_INSET = 16;
 
 // ── Custom Pixel-Perfect SVG Icons (Apple Minimalist Redesign) ──
 const MapPinIcon = ({ size = 20, color = '#056B4A' }: { size?: number; color?: string }) => (
@@ -478,41 +480,6 @@ function formatDynamicScanTime(rawDate?: string | number | Date): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ', ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-const CHENNAI_ZONES = ['All Chennai Plant Facilities', ...CHENNAI_ZONE_LABELS];
-
-const ZonePickerItem = React.memo(({
-  zone,
-  isSelected,
-  onSelect,
-}: {
-  zone: string;
-  isSelected: boolean;
-  onSelect: (zone: string) => void;
-}) => {
-  return (
-    <NativePressable
-      style={[styles.zoneItem, isSelected && styles.zoneItemActive]}
-      onPress={() => onSelect(zone)}
-      hapticType="selection"
-      scaleActive={0.98}
-    >
-      <View style={styles.zoneItemLeft}>
-        <View style={[styles.zoneIconMini, isSelected && styles.zoneIconMiniActive]}>
-          <MapPin color={isSelected ? '#0284C7' : '#94A3B8'} size={14} />
-        </View>
-        <Text style={[styles.zoneItemText, isSelected && styles.zoneItemTextActive]}>
-          {zone}
-        </Text>
-      </View>
-      {isSelected ? (
-        <View style={styles.zoneSelectedBadge}>
-          <Check color="#FFFFFF" size={13} strokeWidth={2.8} />
-        </View>
-      ) : null}
-    </NativePressable>
-  );
-});
-
 const PlantOrderCardItem = React.memo(({
   order,
   onSelect,
@@ -895,10 +862,6 @@ export function PlantDashboardScreen({ navigation }: any) {
     setActiveTab(tabKey as any);
   }, []);
 
-  // Location filter
-  const [currentLocationDisplay, setCurrentLocationDisplay] = useState('Chennai');
-  const [showLocationPicker, setShowLocationPicker] = useState(false);
-
   // Search & Filter with Debounce
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
@@ -1019,12 +982,6 @@ export function PlantDashboardScreen({ navigation }: any) {
       return { ...prev, [dateKey]: !current };
     });
   }, []);
-
-  const handleSelectZone = useCallback((zone: string) => {
-    setCurrentLocationDisplay(zone);
-    setShowLocationPicker(false);
-    triggerToast(`Filtered for ${zone}`);
-  }, [triggerToast]);
 
   // ── Load Real Production Data with 0ms Memory Cache & Stale-While-Revalidate ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
@@ -1350,7 +1307,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
     let targetCampTitle = 'Commercial Hydration Batch';
     let targetBrand = 'Production Partner';
-    let targetLoc = currentLocationDisplay;
+    let targetLoc = DEFAULT_PLANT_LOCATION;
 
     // 1. Instant 0ms Optimistic Update (Swiggy / Zomato instant feedback)
     setOrders((prev) =>
@@ -1414,7 +1371,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
     // 3. Background non-blocking network sync
     plantApi.bulkSimulateScans(orderId, boostVal).catch(() => {});
-  }, [triggerToast, currentLocationDisplay]);
+  }, [triggerToast]);
 
   // ── Real Camera & Vision Code Burst Scanner Handlers (Web Parity) ──
   const handleRealQrScanned = useCallback(
@@ -1486,7 +1443,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           campaign_id: activeCamp?.id || undefined,
           // No plant_id: the server takes the plant from the signed-in account.
           plant_name: (activeCamp as any)?.plant_name || plantProfileName || currentUser?.fullName || 'Water Plant Facility',
-          location_name: activeCamp?.location || currentLocationDisplay,
+          location_name: activeCamp?.location || DEFAULT_PLANT_LOCATION,
           latitude: snapshotLoc.latitude,
           longitude: snapshotLoc.longitude,
           accuracy: snapshotLoc.accuracy,
@@ -1614,7 +1571,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           commission: 10.00,
           deliveryDate: todayDateStr,
           deliveryTime: 'Just now',
-          locationTitle: `${activeCamp?.location || currentLocationDisplay} Bottling Facility`,
+          locationTitle: `${activeCamp?.location || DEFAULT_PLANT_LOCATION} Bottling Facility`,
           gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
           ipAddress: '127.0.0.1 (Local Node)',
           settlementStatus: 'SETTLED',
@@ -1629,7 +1586,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         inFlightScanCodesRef.current.delete(scanLockKey);
       }
     },
-    [selectedScanCampaign, orders, currentUser, plantProfileName, getScanFix, currentLocationDisplay, bottledDispatchedCans, campaignsLookup, triggerToast]
+    [selectedScanCampaign, orders, currentUser, plantProfileName, getScanFix, bottledDispatchedCans, campaignsLookup, triggerToast]
   );
 
   const handleSimulateBulkPlant = useCallback(
@@ -1718,24 +1675,6 @@ export function PlantDashboardScreen({ navigation }: any) {
       if (activeFilter === 'COMPLETED' && order.status !== 'COMPLETED') return false;
       if (activeFilter === 'PENDING' && order.status === 'COMPLETED') return false;
 
-      // Location Filter: Matches all if global/All Chennai Plant Facilities/Chennai
-      const isGlobalLocation =
-        !currentLocationDisplay ||
-        currentLocationDisplay === 'Chennai' ||
-        currentLocationDisplay === 'Chennai (All)' ||
-        currentLocationDisplay === 'All Chennai Plant Facilities' ||
-        currentLocationDisplay.toLowerCase().includes('all') ||
-        currentLocationDisplay.toLowerCase() === 'chennai';
-
-      if (!isGlobalLocation) {
-        const targetZonePincode = currentLocationDisplay.match(/\((\d{6})\)/)?.[1];
-        const zoneName = currentLocationDisplay.split('(')[0].trim().toLowerCase();
-        const ordLoc = String(order.location || '').toLowerCase();
-        if (targetZonePincode && !ordLoc.includes(targetZonePincode) && !ordLoc.includes(zoneName)) {
-          return false;
-        }
-      }
-
       // Search Query
       if (debouncedSearchQuery.trim()) {
         const q = debouncedSearchQuery.toLowerCase().trim();
@@ -1747,12 +1686,12 @@ export function PlantDashboardScreen({ navigation }: any) {
       }
       return true;
     });
-  }, [orders, activeFilter, debouncedSearchQuery, currentLocationDisplay]);
+  }, [orders, activeFilter, debouncedSearchQuery]);
 
-  // Reset pagination on filter or location change
+  // Reset pagination on search or status filter change
   useEffect(() => {
     setOrdersLimit(PAGE_SIZE);
-  }, [debouncedSearchQuery, activeFilter, currentLocationDisplay]);
+  }, [debouncedSearchQuery, activeFilter]);
 
   // Lazy Loaded / Paginated Slices
   const displayedOrders = useMemo(() => {
@@ -1905,24 +1844,6 @@ export function PlantDashboardScreen({ navigation }: any) {
             </View>
           </View>
 
-          {/* ── 2. OPERATIONAL ZONE BAR ── */}
-          <View style={styles.zoneStatusBar}>
-
-            <View style={styles.zoneStatusLeft}>
-              <MapPin size={16} color="#0F172A" />
-              <Text style={styles.zoneStatusLabel}>Active Plant Zone:</Text>
-              <Text style={styles.zoneStatusValue}>{currentLocationDisplay}</Text>
-            </View>
-            <NativePressable
-              style={styles.zoneStatusChangeBtn}
-              onPress={() => setShowLocationPicker(true)}
-              hapticType="selection"
-              scaleActive={0.94}
-            >
-              <Text style={styles.zoneStatusChangeText}>Change</Text>
-            </NativePressable>
-          </View>
-
           {/* ── 4. RECENT VERIFIED SCANS FEED ── */}
           <View style={styles.recentScansSection}>
             <View style={styles.recentScansHeaderRow}>
@@ -2025,53 +1946,6 @@ export function PlantDashboardScreen({ navigation }: any) {
         activeCampaignBrand={selectedScanCampaign ? selectedScanCampaign.brand : undefined}
         isPlant={true}
       />
-
-      {/* ── MODAL 2: LOCATION PICKER (Apple Themed Redesign) ── */}
-      {showLocationPicker && (
-        <Modal
-          visible={true}
-          animationType="fade"
-          transparent
-          onRequestClose={() => setShowLocationPicker(false)}
-        >
-          <View style={styles.centerModalOverlay}>
-            <TouchableWithoutFeedback onPress={() => setShowLocationPicker(false)}>
-              <View style={StyleSheet.absoluteFillObject} />
-            </TouchableWithoutFeedback>
-            <View style={styles.profileModalCard}>
-              <View style={styles.profileModalHeader}>
-                <View style={styles.profileModalHeaderLeft}>
-                  <View style={styles.modalIconSquircle}>
-                    <MapPin color="#0284C7" size={20} strokeWidth={2.2} />
-                  </View>
-                  <View style={styles.modalHeaderTitleCol}>
-                    <Text style={styles.profileModalTitle}>Select Operational Zone</Text>
-                    <Text style={styles.profileModalSubtitle}>Filter production batches by region</Text>
-                  </View>
-                </View>
-                <NativePressable
-                  onPress={() => setShowLocationPicker(false)}
-                  style={styles.modalCloseCircle}
-                  hapticType="selection"
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                >
-                  <X color="#64748B" size={16} strokeWidth={2.4} />
-                </NativePressable>
-              </View>
-              <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
-                {CHENNAI_ZONES.map((zone) => (
-                  <ZonePickerItem
-                    key={zone}
-                    zone={zone}
-                    isSelected={currentLocationDisplay === zone}
-                    onSelect={handleSelectZone}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
-      )}
 
       {/* ── MODAL 3: EDIT PLANT FACILITY PROFILE (Optimized Non-Scrollable Apple Layout) ── */}
       {showProfileModal && (
@@ -2681,7 +2555,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
+    marginHorizontal: DASHBOARD_SIDE_INSET,
     marginTop: Platform.OS === 'ios' ? 6 : 10,
     marginBottom: 8,
     paddingHorizontal: 18,
@@ -2747,7 +2621,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: DASHBOARD_SIDE_INSET,
     paddingTop: 10,
     paddingBottom: Platform.OS === 'ios' ? 100 : 85,
   },
@@ -3950,58 +3824,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
-  // ── Zone Selection List Items ──
-  zoneItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    marginBottom: 6,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-  },
-  zoneItemActive: {
-    backgroundColor: '#F0F9FF',
-    borderColor: '#BAE6FD',
-  },
-  zoneItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  zoneIconMini: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoneIconMiniActive: {
-    backgroundColor: '#E0F2FE',
-  },
-  zoneItemText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: '#334155',
-  },
-  zoneItemTextActive: {
-    color: '#0284C7',
-    fontWeight: '800',
-  },
-  zoneSelectedBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#0284C7',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
   // ── Bottom Nav Bar ──
   bottomNav: {
     position: 'absolute',
@@ -4849,9 +4671,6 @@ const styles = StyleSheet.create({
 
   // ── Simplified Plant Dashboard Styles ──
   dashboardContainer: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 100,
     gap: 16,
   },
   singleMasterCard: {
@@ -4961,48 +4780,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-
-  // Zone Status Bar
-  zoneStatusBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  zoneStatusLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  zoneStatusLabel: {
-    fontSize: 12.5,
-    color: '#64748B',
-    fontWeight: '600',
-  },
-  zoneStatusValue: {
-    fontSize: 13,
-    color: '#0F172A',
-    fontWeight: '700',
-  },
-  zoneStatusChangeBtn: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-  },
-  zoneStatusChangeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
   },
 
   // Recent Scans Section

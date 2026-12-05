@@ -209,7 +209,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
   } | null>(null);
   const [isRetryingGps, setIsRetryingGps] = useState(false);
   const [wrongPlantModalData, setWrongPlantModalData] = useState<{ canId: string; message: string; title?: string } | null>(null);
-  const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => Promise<void>) | null>(null);
+  const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => boolean | undefined) | null>(null);
 
   const cameraDevice = useCameraDevice(cameraPosition);
   // QR detection runs on every video frame: a 720p stream is decoded far faster than the
@@ -343,7 +343,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
   // Process a scanned code through extractCleanQrId and onScan
   const processCode = useCallback(
-    async (rawVal: string, isManual = false) => {
+    (rawVal: string, isManual = false) => {
       // Scanner is closing/closed: never start a scan from a frame decoded during exit.
       if (isClosingRef.current || !isMountedRef.current) return;
       // If modal dialog is currently showing, ignore camera stream until user dismisses
@@ -379,7 +379,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       if (!isManual && (sessionScannedCodesRef.current.has(cleanCode) || sessionScannedUrlsRef.current.has(canonicalUrl) || verifiedCanIdsRef.current.has(cleanCode))) {
         suppressedCodesRef.current.set(cleanCode, Date.now());
         showDuplicatePopup(cleanCode);
-        return;
+        return true;
       }
 
       // Rapid scanning: different cans are verified in parallel (up to MAX_CONCURRENT_SCANS),
@@ -389,181 +389,185 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
       frameGateRef.current.begin(frameKeys);
       setScanInFlight(true);
-      try {
+      void verifyCode();
+      return true;
 
-        const result = onScan(cleanCode);
-        if (result && typeof (result as any).then === 'function') {
-          const res = await result;
-          // Closed while the request was in flight: the result belongs to a screen that is gone.
-          if (isClosingRef.current || !isMountedRef.current) return;
-          if (res) {
-            // 1. GPS Required or Accuracy Insufficient
-            const isGpsError =
-              res.code === 'GPS_LOCATION_REQUIRED' ||
-              res.code === 'GPS_INSUFFICIENT_ACCURACY' ||
-              res.code === 'GPS_COORDINATES_REQUIRED' ||
-              res.code === 'GPS_OUT_OF_BOUNDS' ||
-              (res.success === false && /\bgps\b/i.test(res.message || ''));
+      async function verifyCode() {
+        try {
+          const result = onScan(cleanCode);
+          if (result && typeof (result as any).then === 'function') {
+            const res = await result;
+            // Closed while the request was in flight: the result belongs to a screen that is gone.
+            if (isClosingRef.current || !isMountedRef.current) return;
+            if (res) {
+              // 1. GPS Required or Accuracy Insufficient
+              const isGpsError =
+                res.code === 'GPS_LOCATION_REQUIRED' ||
+                res.code === 'GPS_INSUFFICIENT_ACCURACY' ||
+                res.code === 'GPS_COORDINATES_REQUIRED' ||
+                res.code === 'GPS_OUT_OF_BOUNDS' ||
+                (res.success === false && /\bgps\b/i.test(res.message || ''));
 
-            if (isGpsError && res.success === false) {
-              sessionScannedCodesRef.current.delete(cleanCode);
-              sessionScannedUrlsRef.current.delete(canonicalUrl);
-              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-              setLastScannedCode(cleanCode);
-              flashHud('ERROR', res.message || 'GPS location required for verified scan.', cleanCode);
-              setGpsErrorModalData({
-                code: res.code || 'GPS_LOCATION_REQUIRED',
-                canId: cleanCode,
-                message: res.message || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
-              });
-              return;
-            }
+              if (isGpsError && res.success === false) {
+                sessionScannedCodesRef.current.delete(cleanCode);
+                sessionScannedUrlsRef.current.delete(canonicalUrl);
+                ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+                setLastScannedCode(cleanCode);
+                flashHud('ERROR', res.message || 'GPS location required for verified scan.', cleanCode);
+                setGpsErrorModalData({
+                  code: res.code || 'GPS_LOCATION_REQUIRED',
+                  canId: cleanCode,
+                  message: res.message || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
+                });
+                return;
+              }
 
-            // 2. Plant scan required (Distributor flow)
-            const isPlantReq = res.plant_scan_required || res.code === 'PLANT_SCAN_REQUIRED';
-            if (isPlantReq) {
-              sessionScannedCodesRef.current.delete(cleanCode);
-              sessionScannedUrlsRef.current.delete(canonicalUrl);
-              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-              setLastScannedCode(cleanCode);
-              flashHud('ERROR', res.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
-              return;
-            }
+              // 2. Plant scan required (Distributor flow)
+              const isPlantReq = res.plant_scan_required || res.code === 'PLANT_SCAN_REQUIRED';
+              if (isPlantReq) {
+                sessionScannedCodesRef.current.delete(cleanCode);
+                sessionScannedUrlsRef.current.delete(canonicalUrl);
+                ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+                setLastScannedCode(cleanCode);
+                flashHud('ERROR', res.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
+                return;
+              }
 
-            // 3. Genuine Duplicate Check (rescan / already scanned)
-            const isDup = Boolean(
-              res.already_scanned ||
-              res.is_rescan ||
-              res.code === 'QR_ALREADY_SCANNED' ||
-              (res.success === false && (res.message?.toLowerCase?.()?.includes('already') || res.code === 'ALREADY_SCANNED'))
-            );
+              // 3. Genuine Duplicate Check (rescan / already scanned)
+              const isDup = Boolean(
+                res.already_scanned ||
+                res.is_rescan ||
+                res.code === 'QR_ALREADY_SCANNED' ||
+                (res.success === false && (res.message?.toLowerCase?.()?.includes('already') || res.code === 'ALREADY_SCANNED'))
+              );
 
-            if (isDup) {
-              const dupCode = res.can_id || cleanCode;
-              sessionScannedUrlsRef.current.add(canonicalUrl);
+              if (isDup) {
+                const dupCode = res.can_id || cleanCode;
+                sessionScannedUrlsRef.current.add(canonicalUrl);
+                sessionScannedCodesRef.current.add(cleanCode);
+                sessionScannedCodesRef.current.add(dupCode);
+                suppressedCodesRef.current.set(cleanCode, Date.now());
+                showDuplicatePopup(dupCode, res.message);
+                return;
+              }
+
+              // 4. Can belongs to another plant: retrying the same sticker can never succeed,
+              // so show it once and ignore it while it stays in view.
+              if (res.success === false && res.code === 'PLANT_MISMATCH') {
+                suppressedCodesRef.current.set(cleanCode, Date.now());
+                ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+                setLastScannedCode(cleanCode);
+                setWrongPlantModalData({ canId: cleanCode, message: res.message || 'This can is allocated to a different plant.' });
+                flashHud('ERROR', 'Wrong plant: this can is allocated to another plant', cleanCode);
+                return;
+              }
+
+              // 4b. Can's delivery zone is assigned to another distributor: same rule — retrying
+              // the sticker can never succeed, so explain it once in a popup (the full message,
+              // not a truncated banner) and ignore the can while it stays in view.
+              if (res.success === false && res.code === 'DISTRIBUTOR_NOT_ASSIGNED') {
+                suppressedCodesRef.current.set(cleanCode, Date.now());
+                ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+                setLastScannedCode(cleanCode);
+                setWrongPlantModalData({
+                  canId: cleanCode,
+                  title: 'Not Your Delivery Zone',
+                  message: res.message || 'This can belongs to a delivery zone assigned to another distributor.',
+                });
+                flashHud('ERROR', 'Not your delivery zone', cleanCode);
+                return;
+              }
+
+              // 5. Other failure
+              if (res.success === false) {
+                sessionScannedCodesRef.current.delete(cleanCode);
+                sessionScannedUrlsRef.current.delete(canonicalUrl);
+                ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+                setLastScannedCode(cleanCode);
+                flashHud('ERROR', res.message || 'Scan verification failed.', cleanCode);
+                return;
+              }
+
+              // 6. Verification Success
+              const canId = res.can_id || cleanCode;
               sessionScannedCodesRef.current.add(cleanCode);
-              sessionScannedCodesRef.current.add(dupCode);
+              sessionScannedCodesRef.current.add(canId);
+              sessionScannedUrlsRef.current.add(canonicalUrl);
+              verifiedCanIdsRef.current.add(cleanCode);
+              verifiedCanIdsRef.current.add(canId);
+              // Keep the accepted can quiet while it stays in view (no false duplicate popup).
               suppressedCodesRef.current.set(cleanCode, Date.now());
-              showDuplicatePopup(dupCode, res.message);
-              return;
-            }
-
-            // 4. Can belongs to another plant: retrying the same sticker can never succeed,
-            // so show it once and ignore it while it stays in view.
-            if (res.success === false && res.code === 'PLANT_MISMATCH') {
-              suppressedCodesRef.current.set(cleanCode, Date.now());
+              sessionVerifiedRef.current.add(String(canId));
+              triggerScanFeedback(canId, sessionVerifiedRef.current.size);
+              flashHud('SUCCESS', `Can ${canId} Verified`, canId);
+            } else {
+              // No result means the scan was not processed (handler busy or failed): never count
+              // it as verified, so the next read of this can is a real attempt, not a duplicate.
               ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-              setLastScannedCode(cleanCode);
-              setWrongPlantModalData({ canId: cleanCode, message: res.message || 'This can is allocated to a different plant.' });
-              flashHud('ERROR', 'Wrong plant: this can is allocated to another plant', cleanCode);
-              return;
+              flashHud('ERROR', 'Scan not recorded — hold the QR steady to retry', cleanCode);
             }
-
-            // 4b. Can's delivery zone is assigned to another distributor: same rule — retrying
-            // the sticker can never succeed, so explain it once in a popup (the full message,
-            // not a truncated banner) and ignore the can while it stays in view.
-            if (res.success === false && res.code === 'DISTRIBUTOR_NOT_ASSIGNED') {
-              suppressedCodesRef.current.set(cleanCode, Date.now());
-              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-              setLastScannedCode(cleanCode);
-              setWrongPlantModalData({
-                canId: cleanCode,
-                title: 'Not Your Delivery Zone',
-                message: res.message || 'This can belongs to a delivery zone assigned to another distributor.',
-              });
-              flashHud('ERROR', 'Not your delivery zone', cleanCode);
-              return;
-            }
-
-            // 5. Other failure
-            if (res.success === false) {
-              sessionScannedCodesRef.current.delete(cleanCode);
-              sessionScannedUrlsRef.current.delete(canonicalUrl);
-              ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-              setLastScannedCode(cleanCode);
-              flashHud('ERROR', res.message || 'Scan verification failed.', cleanCode);
-              return;
-            }
-
-            // 6. Verification Success
-            const canId = res.can_id || cleanCode;
-            sessionScannedCodesRef.current.add(cleanCode);
-            sessionScannedCodesRef.current.add(canId);
-            sessionScannedUrlsRef.current.add(canonicalUrl);
-            verifiedCanIdsRef.current.add(cleanCode);
-            verifiedCanIdsRef.current.add(canId);
-            // Keep the accepted can quiet while it stays in view (no false duplicate popup).
-            suppressedCodesRef.current.set(cleanCode, Date.now());
-            sessionVerifiedRef.current.add(String(canId));
-            triggerScanFeedback(canId, sessionVerifiedRef.current.size);
-            flashHud('SUCCESS', `Can ${canId} Verified`, canId);
           } else {
-            // No result means the scan was not processed (handler busy or failed): never count
-            // it as verified, so the next read of this can is a real attempt, not a duplicate.
-            ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+            // Synchronous handler with no result to inspect: same rule — nothing is counted.
             flashHud('ERROR', 'Scan not recorded — hold the QR steady to retry', cleanCode);
           }
-        } else {
-          // Synchronous handler with no result to inspect: same rule — nothing is counted.
-          flashHud('ERROR', 'Scan not recorded — hold the QR steady to retry', cleanCode);
+        } catch (err: any) {
+          if (isClosingRef.current || !isMountedRef.current) return;
+          const errCode = err?.response?.data?.code || '';
+          const errMsg = err?.response?.data?.message || err?.message || '';
+          const isGpsErr =
+            errCode === 'GPS_LOCATION_REQUIRED' ||
+            errCode === 'GPS_INSUFFICIENT_ACCURACY' ||
+            errCode === 'GPS_COORDINATES_REQUIRED' ||
+            errCode === 'GPS_OUT_OF_BOUNDS' ||
+            /\bgps\b/i.test(errMsg);
+
+          if (isGpsErr) {
+            sessionScannedCodesRef.current.delete(cleanCode);
+            sessionScannedUrlsRef.current.delete(canonicalUrl);
+            ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+            setLastScannedCode(cleanCode);
+            flashHud('ERROR', errMsg || 'GPS location required for verified scan.', cleanCode);
+            setGpsErrorModalData({
+              code: errCode || 'GPS_LOCATION_REQUIRED',
+              canId: cleanCode,
+              message: errMsg || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
+            });
+            return;
+          }
+
+          const isPlantRequired =
+            errCode === 'PLANT_SCAN_REQUIRED' ||
+            errMsg.toLowerCase().includes('plant scan');
+
+          if (isPlantRequired) {
+            sessionScannedCodesRef.current.delete(cleanCode);
+            sessionScannedUrlsRef.current.delete(canonicalUrl);
+            ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+            setLastScannedCode(cleanCode);
+            flashHud('ERROR', errMsg || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
+            return;
+          }
+
+          const isDup =
+            err?.response?.status === 409 ||
+            err?.response?.data?.already_scanned ||
+            errCode === 'QR_ALREADY_SCANNED' ||
+            errMsg.toLowerCase().includes('already');
+
+          if (isDup) {
+            sessionScannedUrlsRef.current.add(canonicalUrl);
+            sessionScannedCodesRef.current.add(cleanCode);
+            showDuplicatePopup(cleanCode, errMsg);
+          } else {
+            sessionScannedCodesRef.current.delete(cleanCode);
+            sessionScannedUrlsRef.current.delete(canonicalUrl);
+            ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
+            flashHud('ERROR', errMsg || 'Scan verification failed', cleanCode);
+          }
+        } finally {
+          frameGateRef.current.end(frameKeys);
+          if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
         }
-      } catch (err: any) {
-        if (isClosingRef.current || !isMountedRef.current) return;
-        const errCode = err?.response?.data?.code || '';
-        const errMsg = err?.response?.data?.message || err?.message || '';
-        const isGpsErr =
-          errCode === 'GPS_LOCATION_REQUIRED' ||
-          errCode === 'GPS_INSUFFICIENT_ACCURACY' ||
-          errCode === 'GPS_COORDINATES_REQUIRED' ||
-          errCode === 'GPS_OUT_OF_BOUNDS' ||
-          /\bgps\b/i.test(errMsg);
-
-        if (isGpsErr) {
-          sessionScannedCodesRef.current.delete(cleanCode);
-          sessionScannedUrlsRef.current.delete(canonicalUrl);
-          ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-          setLastScannedCode(cleanCode);
-          flashHud('ERROR', errMsg || 'GPS location required for verified scan.', cleanCode);
-          setGpsErrorModalData({
-            code: errCode || 'GPS_LOCATION_REQUIRED',
-            canId: cleanCode,
-            message: errMsg || 'Real-time GPS location lock is required to verify physical scanning and prevent fraud.',
-          });
-          return;
-        }
-
-        const isPlantRequired =
-          errCode === 'PLANT_SCAN_REQUIRED' ||
-          errMsg.toLowerCase().includes('plant scan');
-
-        if (isPlantRequired) {
-          sessionScannedCodesRef.current.delete(cleanCode);
-          sessionScannedUrlsRef.current.delete(canonicalUrl);
-          ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-          setLastScannedCode(cleanCode);
-          flashHud('ERROR', errMsg || 'Plant scan pending — this QR has not been scanned by the Plant yet.', cleanCode);
-          return;
-        }
-
-        const isDup =
-          err?.response?.status === 409 ||
-          err?.response?.data?.already_scanned ||
-          errCode === 'QR_ALREADY_SCANNED' ||
-          errMsg.toLowerCase().includes('already');
-
-        if (isDup) {
-          sessionScannedUrlsRef.current.add(canonicalUrl);
-          sessionScannedCodesRef.current.add(cleanCode);
-          showDuplicatePopup(cleanCode, errMsg);
-        } else {
-          sessionScannedCodesRef.current.delete(cleanCode);
-          sessionScannedUrlsRef.current.delete(canonicalUrl);
-          ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
-          flashHud('ERROR', errMsg || 'Scan verification failed', cleanCode);
-        }
-      } finally {
-        frameGateRef.current.end(frameKeys);
-        if (isMountedRef.current) setScanInFlight(frameGateRef.current.hasInFlight());
       }
     },
     [duplicateModalData, gpsErrorModalData, wrongPlantModalData, completeRequested, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
@@ -619,8 +623,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
               continue;
             }
           }
-          processCode(c.value);
-          break;
+          // A held or in-flight QR must not hide a new can in the same frame.
+          if (processCode(c.value)) break;
         }
       }
     },

@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
+  Keyboard,
+  Pressable,
   Text,
   StyleSheet,
   ScrollView,
@@ -76,6 +78,7 @@ import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModa
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
 import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
+import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
 
 const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(64, Math.floor((width - 48) / 4));
@@ -381,11 +384,34 @@ interface ScanRecord {
   id: string;
   can_id: string;
   campaign_title: string;
+  campaignId: string;
+  brandName: string;
   location_name: string;
+  scanDay: string;
   deliveryTime: string;
   payout_amount: number;
   status: string;
 }
+
+function mapDistributorScan(scan: any, index: number, fromAudit = false): ScanRecord {
+  const scannedAt = scan.scanned_at;
+  return {
+    id: scan.id || scan._id || scan.scan_id || (fromAudit ? 'AUD_' : 'SCN_') + index,
+    can_id: scan.can_id || scan.qr_id || (fromAudit ? 'CAN-000' + index : 'CAN-' + String(index).padStart(5, '0')),
+    campaign_title: scan.campaign_name || scan.campaign_title || (fromAudit ? 'Offfline Partner Campaign' : 'Offfline Campaign'),
+    campaignId: String(scan.campaign_id || ''),
+    brandName: scan.brand_name || '',
+    location_name: scan.location_name || (fromAudit ? 'Chennai Zone' : 'Chennai Hub'),
+    scanDay: scannedAt ? getScanDay(scannedAt) : '',
+    deliveryTime: scannedAt
+      ? new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+      : '11:30 AM',
+    payout_amount: fromAudit ? 1.50 : Number(scan.payout_amount || scan.ratePerBottle || 1.50),
+    status: 'VERIFIED',
+  };
+}
+
+const SCAN_HISTORY_LIMIT = 1000;
 
 interface SettlementRecord {
   id: string;
@@ -686,7 +712,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
     setActiveTab(tabKey as any);
   }, []);
 
-  // Search & Filter with Debounce
+  // Search with Debounce
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
 
@@ -697,8 +723,17 @@ export function DistributorDashboardScreen({ navigation }: any) {
     return () => clearTimeout(handler);
   }, [searchQuery]);
 
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'PENDING' | 'COMPLETED'>('ALL');
-  const [settlementFilter, setSettlementFilter] = useState<'ALL' | 'SETTLED' | 'IN_CYCLE'>('ALL');
+  const [selectedScanDay, setSelectedScanDay] = useState<string | null>(null);
+  const [showScanCalendar, setShowScanCalendar] = useState(false);
+  const [scanHistory, setScanHistory] = useState<ScanRecord[] | null>(null);
+  const [scanHistoryError, setScanHistoryError] = useState(false);
+  const [scanHistoryRetry, setScanHistoryRetry] = useState(0);
+  const [brandsByCampaign, setBrandsByCampaign] = useState<Record<string, string>>({});
+  const todayScanDay = getScanDay();
+  const reportScanDay = selectedScanDay ?? todayScanDay;
+  const isHistoricalScanDay = reportScanDay < todayScanDay;
+
+  const [settlementFilter, setSettlementFilter] = useState<'ALL' | 'SETTLED'>('ALL');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [toastData, setToastData] = useState<ToastData | string | null>(null);
@@ -802,45 +837,32 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
       const backendScans = distRes?.data?.scans || [];
       const auditScans = publicRes?.data?.scans || [];
-      const auditCampaigns = publicRes?.data?.campaigns || [];
-      const allCampaignsList = auditCampaigns;
+      const auditCampaigns = publicRes?.data?.campaigns;
+      if (Array.isArray(auditCampaigns)) {
+        setBrandsByCampaign(Object.fromEntries(auditCampaigns.map((campaign) => [
+          String(campaign._id || ''), String(campaign.brand_name || ''),
+        ])));
+      }
 
       const mappedScans: ScanRecord[] = [];
       const seenCanIds = new Set<string>();
 
-      // 1. Process Real Scans from Network in O(N)
-      if (Array.isArray(backendScans) && backendScans.length > 0) {
-        backendScans.forEach((s: any, idx: number) => {
-          const cId = s.can_id || s.qr_id || `CAN-${String(idx).padStart(5, '0')}`;
-          seenCanIds.add(cId);
-          mappedScans.push({
-            id: s.id || s._id || `SCN_${idx}`,
-            can_id: cId,
-            campaign_title: s.campaign_name || s.campaign_title || 'Offfline Campaign',
-            location_name: s.location_name || 'Chennai Hub',
-            deliveryTime: s.scanned_at ? new Date(s.scanned_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '11:30 AM',
-            payout_amount: Number(s.payout_amount || s.ratePerBottle || 1.50),
-            status: 'VERIFIED',
-          });
+      if (Array.isArray(backendScans)) {
+        backendScans.forEach((scan, index) => {
+          const record = mapDistributorScan(scan, index);
+          seenCanIds.add(record.can_id);
+          mappedScans.push(record);
         });
       }
 
-      // The public feed (masked ids, capped at 50) is only a fallback when the distributor's
-      // own day log could not be loaded; merging it added duplicate rows with cut-off ids.
+      // The capped audit feed is only a fallback for today's distributor log.
       if (!distRes?.data?.success && Array.isArray(auditScans) && auditScans.length > 0) {
-        auditScans.forEach((s: any, idx: number) => {
-          const cId = s.can_id || s.qr_id || `CAN-000${idx}`;
-          if (!seenCanIds.has(cId)) {
-            seenCanIds.add(cId);
-            mappedScans.push({
-              id: s.scan_id || `AUD_${idx}`,
-              can_id: cId,
-              campaign_title: s.campaign_title || 'Offfline Partner Campaign',
-              location_name: s.location_name || 'Chennai Zone',
-              deliveryTime: s.scanned_at ? new Date(s.scanned_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '11:30 AM',
-              payout_amount: 1.50,
-              status: 'VERIFIED',
-            });
+        const today = getScanDay();
+        auditScans.forEach((scan, index) => {
+          const record = mapDistributorScan(scan, index, true);
+          if (record.scanDay === today && !seenCanIds.has(record.can_id)) {
+            seenCanIds.add(record.can_id);
+            mappedScans.push(record);
           }
         });
       }
@@ -975,6 +997,22 @@ export function DistributorDashboardScreen({ navigation }: any) {
     return () => clearInterval(interval);
   }, [loadProductionData]);
 
+  useEffect(() => {
+    if (!isHistoricalScanDay) return;
+
+    let active = true;
+    distributorApi.getScans(undefined, true)
+      .then(({ data }) => {
+        if (!data?.success || !Array.isArray(data.scans)) throw new Error('Scan history unavailable');
+        if (active) setScanHistory(data.scans.map((scan: any, index: number) => mapDistributorScan(scan, index)));
+      })
+      .catch(() => {
+        if (active) setScanHistoryError(true);
+      });
+
+    return () => { active = false; };
+  }, [isHistoricalScanDay, scanHistoryRetry]);
+
   // ── Real Camera & Vision Code Burst Scanner Handlers (Web Parity) ──
   const handleRealQrScanned = useCallback(
     async (scannedCode: string) => {
@@ -1055,14 +1093,18 @@ export function DistributorDashboardScreen({ navigation }: any) {
           setScannedQrUrls(updatedUrls);
 
           const canId = res.data.can_id || (cleanQr.startsWith('CAN-') ? cleanQr : `CAN-${cleanQr.slice(-6).toUpperCase()}`);
-          const formattedDeliveryTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const scannedAt = Date.now();
+          const formattedDeliveryTime = new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
           const payoutVal = Number(res.data.rate_per_unit || res.data.gross_amount || 10.00);
 
           const newScan: ScanRecord = {
             id: res.data.scan_id || `SCN_${Date.now()}_${Math.random()}`,
             can_id: canId,
             campaign_title: res.data.campaign_title || res.data.campaign?.title || 'Live Delivery Batch',
+            campaignId: String(res.data.campaign_id || res.data.campaign?._id || ''),
+            brandName: res.data.brand_name || res.data.campaign?.brand || '',
             location_name: res.data.location_name || 'Chennai Central Hub',
+            scanDay: getScanDay(scannedAt),
             deliveryTime: formattedDeliveryTime,
             payout_amount: payoutVal,
             status: 'VERIFIED',
@@ -1208,25 +1250,27 @@ export function DistributorDashboardScreen({ navigation }: any) {
     }
   };
 
-  // Filtered Records
   const filteredRecords = useMemo(() => {
-    return scans.filter((s) => {
-      if (activeFilter === 'COMPLETED' && s.status !== 'VERIFIED') return false;
-      if (activeFilter === 'PENDING' && s.status === 'VERIFIED') return false;
-      if (!debouncedSearchQuery.trim()) return true;
-      const q = debouncedSearchQuery.toLowerCase().trim();
-      return (
-        s.can_id.toLowerCase().includes(q) ||
-        s.campaign_title.toLowerCase().includes(q) ||
-        s.location_name.toLowerCase().includes(q)
-      );
+    const records = isHistoricalScanDay ? (scanHistory ?? []) : scans;
+    const q = debouncedSearchQuery.toLowerCase().trim();
+    return records.filter((scan) => {
+      if ((isHistoricalScanDay || scan.scanDay) && scan.scanDay !== reportScanDay) return false;
+      if (!q) return true;
+      const brand = scan.brandName || brandsByCampaign[scan.campaignId] || '';
+      return [scan.can_id, scan.campaign_title, brand, scan.location_name]
+        .some((value) => String(value).toLowerCase().includes(q));
     });
-  }, [scans, debouncedSearchQuery, activeFilter]);
+  }, [scans, scanHistory, isHistoricalScanDay, reportScanDay, debouncedSearchQuery, brandsByCampaign]);
 
-  // Reset pagination on filter or search change
+  const oldestHistoryDay = scanHistory?.[scanHistory.length - 1]?.scanDay;
+  const historyMayBeIncomplete = isHistoricalScanDay
+    && !!scanHistory && scanHistory.length >= SCAN_HISTORY_LIMIT
+    && (!oldestHistoryDay || reportScanDay <= oldestHistoryDay);
+
+  // Reset pagination on search or date change
   useEffect(() => {
     setScansLimit(PAGE_SIZE);
-  }, [debouncedSearchQuery, activeFilter]);
+  }, [debouncedSearchQuery, reportScanDay]);
 
   // Lazy Loaded / Paginated Slices
   const displayedScans = useMemo(() => {
@@ -1237,10 +1281,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
     setSettlementFilter((prev) => (prev === 'SETTLED' ? 'ALL' : 'SETTLED'));
   }, []);
 
-  const handleToggleInCycleFilter = useCallback(() => {
-    setSettlementFilter((prev) => (prev === 'IN_CYCLE' ? 'ALL' : 'IN_CYCLE'));
-  }, []);
-
   const filteredLedgerRecords = useMemo(() => {
     if (settlementFilter === 'SETTLED') {
       return ledgerRecords.filter(
@@ -1248,14 +1288,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
           r.settlementStatus === 'SETTLED' ||
           (r as any).status === 'SETTLED' ||
           (r as any).status === 'PAID'
-      );
-    }
-    if (settlementFilter === 'IN_CYCLE') {
-      return ledgerRecords.filter(
-        (r) =>
-          r.settlementStatus !== 'SETTLED' &&
-          (r as any).status !== 'SETTLED' &&
-          (r as any).status !== 'PAID'
       );
     }
     return ledgerRecords;
@@ -1269,11 +1301,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
     return groupSettlementsByDate(filteredLedgerRecords);
   }, [filteredLedgerRecords]);
 
-  const { totalSettledAmount, yetToSettleAmount, settledCount, pendingCount } = useMemo(() => {
+  const { totalSettledAmount, settledCount } = useMemo(() => {
     let settled = 0;
-    let pending = 0;
     let sCount = 0;
-    let pCount = 0;
 
     ledgerRecords.forEach((r) => {
       const isSettled =
@@ -1284,17 +1314,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
       if (isSettled) {
         settled += amt;
         sCount++;
-      } else {
-        pending += amt;
-        pCount++;
       }
     });
 
     return {
       totalSettledAmount: settled,
-      yetToSettleAmount: pending,
       settledCount: sCount,
-      pendingCount: pCount,
     };
   }, [ledgerRecords]);
 
@@ -1353,6 +1378,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
+        keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
@@ -1360,6 +1386,10 @@ export function DistributorDashboardScreen({ navigation }: any) {
             onRefresh={() => {
               setRefreshing(true);
               loadProductionData(true);
+              if (activeTab === 'scan-reports' && isHistoricalScanDay) {
+                setScanHistoryError(false);
+                setScanHistoryRetry((value) => value + 1);
+              }
             }}
           />
         }
@@ -1404,7 +1434,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
             <Search color="#94A3B8" size={17} style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Search campaign, brand, or location..."
+              placeholder="Search scans…"
+              accessibilityLabel="Search scans"
               placeholderTextColor="#94A3B8"
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -1423,32 +1454,41 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <X color="#94A3B8" size={18} />
               </NativePressable>
             )}
+            <Pressable
+              style={styles.scanCalendarButton}
+              onPress={() => {
+                Keyboard.dismiss();
+                setShowScanCalendar(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Choose scan date"
+            >
+              <Calendar size={19} color="#0F172A" />
+            </Pressable>
           </View>
 
-          {/* ── STATUS FILTER TABS (All | Pending | Completed Matching Attachment) ── */}
-          <View style={styles.filterPills}>
-            {(['ALL', 'PENDING', 'COMPLETED'] as const).map((tab) => {
-              const label = tab === 'ALL' ? 'All' : tab === 'PENDING' ? 'Pending' : 'Completed';
-              const isActive = activeFilter === tab;
-              return (
-                <NativePressable
-                  key={tab}
-                  style={[styles.filterPill, isActive && styles.filterPillActive]}
-                  onPress={() => setActiveFilter(tab)}
-                  hapticType="selection"
-                  scaleActive={0.96}
-                >
-                  <Text style={[styles.filterPillText, isActive && styles.filterPillTextActive]}>
-                    {label}
-                  </Text>
-                </NativePressable>
-              );
-            })}
-          </View>
+          <Text style={styles.scanDateLabel}>{formatScanDay(reportScanDay)}</Text>
+          {historyMayBeIncomplete && (
+            <Text style={styles.scanHistoryNotice}>Only the latest 1,000 scans are available. Results for this date may be incomplete.</Text>
+          )}
 
           {/* Scans List (Memoized Cards) */}
           <View style={styles.scansList}>
-            {loading && scans.length === 0 ? (
+            {isHistoricalScanDay && scanHistoryError ? (
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyTitle}>Couldn’t load scan history</Text>
+                <NativePressable
+                  style={styles.emptyActionBtn}
+                  onPress={() => {
+                    setScanHistoryError(false);
+                    setScanHistoryRetry((value) => value + 1);
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.emptyActionBtnText}>Try again</Text>
+                </NativePressable>
+              </View>
+            ) : (isHistoricalScanDay ? scanHistory === null : loading && scans.length === 0) ? (
               <>
                 <ScanCardSkeleton />
                 <ScanCardSkeleton />
@@ -1460,19 +1500,20 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <View style={styles.emptyIconCircle}>
                   <QrCode color="#111C24" size={26} />
                 </View>
-                <Text style={styles.emptyTitle}>No Cans Found For Current Filter</Text>
-                <Text style={styles.emptySubtitle}>
-                  Scan bottles using the QR Scanner below to record live delivery events on production.
+                <Text style={styles.emptyTitle}>
+                  {debouncedSearchQuery.trim() ? 'No scans match your search' : 'No scans found for this date'}
                 </Text>
-                <NativePressable
-                  style={styles.emptyActionBtn}
-                  onPress={() => setShowQrModal(true)}
-                  hapticType="impactLight"
-                  scaleActive={0.96}
-                >
-                  <CameraIcon color="#FFFFFF" size={14} />
-                  <Text style={styles.emptyActionBtnText}>Scan Bottle Delivery</Text>
-                </NativePressable>
+                {!isHistoricalScanDay && !debouncedSearchQuery.trim() && (
+                  <NativePressable
+                    style={styles.emptyActionBtn}
+                    onPress={() => setShowQrModal(true)}
+                    hapticType="impactLight"
+                    scaleActive={0.96}
+                  >
+                    <CameraIcon color="#FFFFFF" size={14} />
+                    <Text style={styles.emptyActionBtnText}>Scan Bottle Delivery</Text>
+                  </NativePressable>
+                )}
               </View>
             ) : (
               <>
@@ -1527,9 +1568,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
               </NativePressable>
             </View>
 
-            {/* Split Interactive Filter Card matching reference design */}
+            {/* Settled summary */}
             <View style={styles.settlementSummaryCard}>
-              {/* Left Column: Settled */}
               <NativePressable
                 style={[
                   styles.settlementSummaryBtn,
@@ -1569,50 +1609,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
                   <Text style={styles.settledPillText} numberOfLines={1}>Disbursed to Bank Account</Text>
                 </View>
               </NativePressable>
-
-              {/* Vertical Divider */}
-              <View style={styles.settlementSummaryDivider} />
-
-              {/* Right Column: In Cycle */}
-              <NativePressable
-                style={[
-                  styles.settlementSummaryBtn,
-                  settlementFilter === 'IN_CYCLE' && styles.settlementSummaryBtnActivePending,
-                ]}
-                onPress={handleToggleInCycleFilter}
-                scaleActive={0.96}
-                hapticType="impactLight"
-              >
-                {/* Header Row: Icon Squircle + Title + Chevron */}
-                <View style={styles.settlementHeaderRow}>
-                  <View style={[styles.pendingIconSquircle, settlementFilter === 'IN_CYCLE' && styles.pendingIconSquircleActive]}>
-                    <Clock size={14} color={settlementFilter === 'IN_CYCLE' ? '#C2410C' : '#EA580C'} strokeWidth={2.4} />
-                  </View>
-                  <View style={styles.settlementLabelWrap}>
-                    <Text style={[styles.settlementTitleText, settlementFilter === 'IN_CYCLE' && styles.settlementTitleTextActivePending]}>In Cycle</Text>
-                    <ChevronRight size={13} color={settlementFilter === 'IN_CYCLE' ? '#EA580C' : '#94A3B8'} strokeWidth={2.4} />
-                  </View>
-                </View>
-
-                {/* Amount */}
-                <Text style={styles.settlementAmountPending} numberOfLines={1} adjustsFontSizeToFit>
-                  ₹{yetToSettleAmount.toLocaleString('en-IN', {
-                    minimumFractionDigits: yetToSettleAmount % 1 === 0 ? 0 : 2,
-                    maximumFractionDigits: 2,
-                  })}
-                </Text>
-
-                {/* Subtext */}
-                <Text style={styles.settlementMetaText}>
-                  {pendingCount} {pendingCount === 1 ? 'batch' : 'batches'} pending
-                </Text>
-
-                {/* Bottom Pill Tag */}
-                <View style={[styles.pendingPill, settlementFilter === 'IN_CYCLE' && styles.pendingPillActive]}>
-                  <Calendar size={11} color="#D97706" strokeWidth={2.2} />
-                  <Text style={styles.pendingPillText} numberOfLines={1}>Scheduled at 10:00 PM EOD</Text>
-                </View>
-              </NativePressable>
             </View>
 
             {/* Minimalist History Section Header */}
@@ -1626,9 +1622,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                     scaleActive={0.88}
                     hapticType="selection"
                   >
-                    <Text style={styles.activeFilterChipText}>
-                      {settlementFilter === 'SETTLED' ? 'Settled only' : 'In Cycle only'}
-                    </Text>
+                    <Text style={styles.activeFilterChipText}>Settled only</Text>
                     <X size={10} color="#475569" strokeWidth={2.4} />
                   </NativePressable>
                 )}
@@ -1655,14 +1649,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
               ) : filteredLedgerRecords.length === 0 ? (
                 <View style={styles.emptyState}>
                   <Clock color="#94A3B8" size={30} />
-                  <Text style={styles.emptyTitle}>
-                    {settlementFilter === 'IN_CYCLE' ? 'No pending in-cycle batches' : 'No settled batches'}
-                  </Text>
-                  <Text style={styles.emptySubtitle}>
-                    {settlementFilter === 'IN_CYCLE'
-                      ? 'All completed delivery batches have already been settled and disbursed.'
-                      : 'No settled disbursements found for this period.'}
-                  </Text>
+                  <Text style={styles.emptyTitle}>No settled batches</Text>
+                  <Text style={styles.emptySubtitle}>No settled disbursements found for this period.</Text>
                 </View>
               ) : (
                 <>
@@ -1712,6 +1700,22 @@ export function DistributorDashboardScreen({ navigation }: any) {
         onSelectTab={handleTabSelect}
         onPressCenterScan={() => setShowQrModal(true)}
       />
+
+      {showScanCalendar && (
+        <ScanDateCalendar
+          selectedDay={reportScanDay}
+          today={todayScanDay}
+          onSelect={(day) => {
+            if (day === todayScanDay) {
+              setScanHistory(null);
+              setScanHistoryError(false);
+            }
+            setSelectedScanDay(day === todayScanDay ? null : day);
+            setShowScanCalendar(false);
+          }}
+          onClose={() => setShowScanCalendar(false)}
+        />
+      )}
 
       {/* ── MODAL 1: LAZY DASHBOARD QR SCANNER WITH LIVE PRODUCTION SYNC ── */}
       <DashboardQRScannerModal
@@ -2430,40 +2434,24 @@ const styles = StyleSheet.create({
   clearSearchBtn: {
     padding: 3,
   },
-
-  // ── Filter Segment Pills (All | Pending | Completed) ──
-  filterPills: {
-    flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 14,
-    padding: 3.5,
-    marginBottom: 14,
-    height: 42,
-    alignItems: 'center',
-  },
-  filterPill: {
-    flex: 1,
-    height: 35,
-    alignItems: 'center',
+  scanCalendarButton: {
+    width: 44,
+    height: 44,
+    marginLeft: 4,
+    marginRight: -10,
     justifyContent: 'center',
-    borderRadius: 11,
+    alignItems: 'center',
   },
-  filterPillActive: {
-    backgroundColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  filterPillText: {
+  scanDateLabel: {
+    marginBottom: 8,
+    color: '#334155',
     fontSize: 13,
-    fontWeight: '600',
-    color: '#64748B',
+    fontWeight: '700',
   },
-  filterPillTextActive: {
-    color: '#0F172A',
-    fontWeight: '800',
+  scanHistoryNotice: {
+    marginBottom: 8,
+    color: '#64748B',
+    fontSize: 12,
   },
 
   // Scans List (Apple Minimalist)
@@ -2648,7 +2636,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '700',
   },
-  // ── Split Interactive Settlement Summary Card (Balanced Comforting Layout) ──
+  // ── Settlement Summary Card ──
   settlementSummaryCard: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -2677,10 +2665,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0FDF4',
     borderColor: '#86EFAC',
   },
-  settlementSummaryBtnActivePending: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
   settlementHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2697,16 +2681,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#D1FAE5',
   },
-  pendingIconSquircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: '#FFF7ED',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#FFEDD5',
-  },
   settlementLabelWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2720,30 +2694,15 @@ const styles = StyleSheet.create({
   settlementTitleTextActiveSettled: {
     color: '#064E3B',
   },
-  settlementTitleTextActivePending: {
-    color: '#7C2D12',
-  },
   settledIconSquircleActive: {
     backgroundColor: '#D1FAE5',
     borderColor: '#6EE7B7',
-    transform: [{ scale: 1.05 }],
-  },
-  pendingIconSquircleActive: {
-    backgroundColor: '#FFEDD5',
-    borderColor: '#FDBA74',
     transform: [{ scale: 1.05 }],
   },
   settlementAmountSettled: {
     fontSize: 19,
     fontWeight: '900',
     color: '#064E3B',
-    letterSpacing: -0.4,
-    marginBottom: 2,
-  },
-  settlementAmountPending: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#451A03',
     letterSpacing: -0.4,
     marginBottom: 2,
   },
@@ -2770,29 +2729,6 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '600',
     color: '#059669',
-  },
-  pendingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#FFF7ED',
-    paddingHorizontal: 7,
-    paddingVertical: 4,
-    borderRadius: 6,
-    alignSelf: 'flex-start',
-  },
-  pendingPillActive: {
-    backgroundColor: '#FFEDD5',
-  },
-  pendingPillText: {
-    fontSize: 9.5,
-    fontWeight: '600',
-    color: '#D97706',
-  },
-  settlementSummaryDivider: {
-    width: 1,
-    backgroundColor: '#E2E8F0',
-    marginVertical: 4,
   },
 
   // ── Settlement History Header ──
