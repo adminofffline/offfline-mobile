@@ -23,6 +23,7 @@ import {
 import { Alert } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { plantApi } from '../../api/plant';
+import apiCache from '../../api/cache';
 import { PlantDailyOutputEntry } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { Header } from '../../components/Header';

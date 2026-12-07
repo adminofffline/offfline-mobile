@@ -633,7 +633,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'scan-reports' | 'settlement-report'>('scan-reports');
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleTabSelect = useCallback((tabKey: string) => {
     setActiveTab(tabKey as any);

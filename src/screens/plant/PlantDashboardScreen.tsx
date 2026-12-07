@@ -865,7 +865,6 @@ export function PlantDashboardScreen({ navigation }: any) {
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'work-orders' | 'settlement-report'>('work-orders');
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleTabSelect = useCallback((tabKey: string) => {
     setActiveTab(tabKey as any);

@@ -40,7 +40,7 @@ export function RootNavigator() {
         title="Scheduled Maintenance"
         message="Offfline is currently undergoing maintenance. Please try again shortly."
         onRetry={() => {
-          hydrateRuntimeConfig(true).catch(() => {});
+          hydrateRuntimeConfig().catch(() => {});
         }}
       />
     );

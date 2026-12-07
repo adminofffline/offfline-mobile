@@ -19,7 +19,7 @@ test('apiCache isolates entries by non-secret sessionGeneration and discards sta
   assert.equal(apiCache.get('profile'), null);
 
   resolveSlow({ stale: true });
-  await slowPromise;
+  await assert.rejects(slowPromise, /SESSION_CHANGED/);
   assert.equal(apiCache.get('slow_key'), null, 'stale in-flight response from previous session must not populate new session cache');
 });
 

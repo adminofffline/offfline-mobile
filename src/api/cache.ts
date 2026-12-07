@@ -77,7 +77,10 @@ class ApiCacheService {
     const promise = (async () => {
       try {
         const result = await fetcher();
-        if (this.sessionGeneration === startGen && !options?.signal?.aborted) {
+        if (this.sessionGeneration !== startGen) {
+          throw new Error('SESSION_CHANGED');
+        }
+        if (!options?.signal?.aborted) {
           this.cache.set(scoped, {
             data: result,
             timestamp: Date.now(),
