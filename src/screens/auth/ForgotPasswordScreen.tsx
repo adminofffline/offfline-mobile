@@ -11,6 +11,7 @@ import { authApi } from '../../api/auth';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
+import { normalizeApiError } from '../../utils/apiError';
 
 interface ForgotPasswordScreenProps {
   navigation: any;
@@ -36,7 +37,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
       await authApi.forgotPassword(phoneOrEmail.trim());
       setIsSubmitted(true);
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.message || 'Failed to send reset code.');
+      setErrorMessage(normalizeApiError(err).message);
     } finally {
       setIsLoading(false);
     }

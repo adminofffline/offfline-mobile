@@ -8,6 +8,7 @@ import { lookupLocality } from '../../api/pincode';
 import { emailError } from '../../utils/validation';
 import { AreaAutocompleteInput } from '../../components/AreaAutocompleteInput';
 import { PasswordInput } from '../../components/PasswordInput';
+import { normalizeApiError } from '../../utils/apiError';
 
 
 function Field({ label, ...props }: { label: string } & TextInputProps) {
@@ -84,7 +85,7 @@ export function PlantRegisterScreen({ navigation }: any) {
         );
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Registration failed');
+      setError(normalizeApiError(err).message);
     } finally {
       setLoading(false);
     }

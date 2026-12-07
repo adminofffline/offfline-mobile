@@ -4,6 +4,7 @@ import { SecureStorage } from '../utils/secureStorage';
 import { authApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import apiCache from '../api/cache';
+import { normalizeApiError } from '../utils/apiError';
 
 interface AuthContextType {
   user: User | null;
@@ -136,8 +137,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return { success: false, message: res.data?.message || 'Login failed' };
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Login failed. Please check credentials.';
-      return { success: false, message: msg };
+      return { success: false, message: normalizeApiError(err).message };
     } finally {
       isAuthenticatingRef.current = false;
     }

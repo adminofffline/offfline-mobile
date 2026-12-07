@@ -6,6 +6,7 @@ import { authApi } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
 import { emailError } from '../../utils/validation';
 import { PasswordInput } from '../../components/PasswordInput';
+import { normalizeApiError } from '../../utils/apiError';
 
 export function DistributorRegisterScreen({ navigation }: any) {
   const { signIn } = useAuth();
@@ -54,7 +55,7 @@ export function DistributorRegisterScreen({ navigation }: any) {
         );
       }
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Registration failed');
+      setError(normalizeApiError(err).message);
     } finally {
       setLoading(false);
     }
