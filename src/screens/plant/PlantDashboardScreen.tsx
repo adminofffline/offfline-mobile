@@ -890,6 +890,7 @@ export function PlantDashboardScreen({ navigation }: any) {
   const [ledgerRecords, setLedgerRecords] = useState<SettlementRecord[]>([]);
   const [campaignsLookup, setCampaignsLookup] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [toastData, setToastData] = useState<ToastData | string | null>(null);
 

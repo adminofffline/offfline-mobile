@@ -2,6 +2,7 @@ import { AppState, AppStateStatus } from 'react-native';
 import { CONFIG, hydrateRuntimeConfig } from '../constants/config';
 import { SecureStorage } from '../utils/secureStorage';
 import apiCache from '../api/cache';
+import { refreshSessionToken } from '../api/client';
 
 /**
  * Authenticated Server-Sent Events (SSE) client for React Native.
@@ -164,7 +165,23 @@ function connectStream() {
   xhr.onreadystatechange = () => {
     if (activeXhr !== xhr) return;
     if (xhr.readyState === XMLHttpRequest.HEADERS_RECEIVED) {
-      if (xhr.status === 401 || xhr.status === 403) {
+      if (xhr.status === 401) {
+        closeActiveStream();
+        refreshSessionToken()
+          .then((newToken) => {
+            if (newToken && isStarted) {
+              backoffMs = 1500;
+              scheduleReconnect();
+            } else {
+              stopRealtimeSync();
+            }
+          })
+          .catch(() => {
+            stopRealtimeSync();
+          });
+        return;
+      }
+      if (xhr.status === 403) {
         stopRealtimeSync();
         return;
       }
@@ -201,7 +218,6 @@ function connectStream() {
     const status = xhr.status;
     closeActiveStream();
     if (status === 401 || status === 403) {
-      stopRealtimeSync();
       return;
     }
     scheduleReconnect();

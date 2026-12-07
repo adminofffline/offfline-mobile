@@ -668,6 +668,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // Data
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [ledgerRecords, setLedgerRecords] = useState<SettlementRecord[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [distributorRate, setDistributorRate] = useState<number | null>(CONFIG.DISTRIBUTOR_RATE_PER_CAN);
 
   useEffect(() => {

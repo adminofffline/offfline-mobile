@@ -1,7 +1,3 @@
-import { CONFIG } from '../../constants/config';
-
-export const getDistributorRatePerCan = (): number | null => CONFIG.DISTRIBUTOR_RATE_PER_CAN;
-
 export interface DistributorSettlement {
   id: string;
   campaignTitle: string;

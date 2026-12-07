@@ -1,8 +1,7 @@
-import { SecureStorage } from '../utils/secureStorage';
-
 /**
  * Session-isolated in-memory API Cache & Request Deduplication for Mobile.
- * Prevents duplicate concurrent HTTP requests and isolates cached responses by active session.
+ * Uses a non-secret monotonic sessionGeneration counter (never raw tokens)
+ * to isolate cached responses and discard stale in-flight responses across logout/account switches.
  */
 
 interface CacheEntry<T = any> {
@@ -15,17 +14,22 @@ interface CacheEntry<T = any> {
 class ApiCacheService {
   private cache: Map<string, CacheEntry> = new Map();
   private inFlightRequests: Map<string, Promise<any>> = new Map();
-  private sessionEpoch = 0;
-
-  /**
-   * Default TTL: 30 seconds for dashboard data
-   */
+  private sessionGeneration = 0;
   private defaultTTL = 30 * 1000;
 
-  private scopeKey(key: string): string {
-    const token = SecureStorage.getCachedToken();
-    const scope = token ? token.slice(-12) : 'anon';
-    return `${scope}::${key}`;
+  private scopeKey(key: string, gen = this.sessionGeneration): string {
+    return `s${gen}::${key}`;
+  }
+
+  getSessionGeneration(): number {
+    return this.sessionGeneration;
+  }
+
+  bumpSessionGeneration(): number {
+    this.sessionGeneration += 1;
+    this.cache.clear();
+    this.inFlightRequests.clear();
+    return this.sessionGeneration;
   }
 
   get<T = any>(key: string): T | null {
@@ -57,22 +61,30 @@ class ApiCacheService {
   async deduplicate<T>(
     key: string,
     fetcher: () => Promise<T>,
-    options?: { ttlMs?: number; tags?: string[] }
+    options?: { ttlMs?: number; tags?: string[]; signal?: AbortSignal }
   ): Promise<T> {
-    const scoped = this.scopeKey(key);
+    if (options?.signal?.aborted) {
+      throw new Error('Request aborted');
+    }
+
+    const startGen = this.sessionGeneration;
+    const scoped = this.scopeKey(key, startGen);
     const existing = this.inFlightRequests.get(scoped);
     if (existing) {
       return existing as Promise<T>;
     }
 
-    const startEpoch = this.sessionEpoch;
     const promise = (async () => {
       try {
         const result = await fetcher();
-        if (this.sessionEpoch !== startEpoch) {
-          throw new Error('SESSION_CHANGED');
+        if (this.sessionGeneration === startGen && !options?.signal?.aborted) {
+          this.cache.set(scoped, {
+            data: result,
+            timestamp: Date.now(),
+            ttl: options?.ttlMs ?? this.defaultTTL,
+            tags: new Set(options?.tags || []),
+          });
         }
-        this.set(key, result, options?.ttlMs, options?.tags);
         return result;
       } finally {
         this.inFlightRequests.delete(scoped);
@@ -86,16 +98,16 @@ class ApiCacheService {
   async fetchWithCache<T>(
     key: string,
     fetcher: () => Promise<T>,
-    options?: { ttlMs?: number; forceRefresh?: boolean; tags?: string[] }
+    options?: { ttlMs?: number; forceRefresh?: boolean; tags?: string[]; signal?: AbortSignal }
   ): Promise<T> {
-    const { ttlMs, forceRefresh = false, tags = [] } = options || {};
+    const { ttlMs, forceRefresh = false, tags = [], signal } = options || {};
     if (!forceRefresh && this.isFresh(key)) {
       const cached = this.get<T>(key);
       if (cached !== null && cached !== undefined) {
         return cached;
       }
     }
-    return this.deduplicate(key, fetcher, { ttlMs, tags });
+    return this.deduplicate(key, fetcher, { ttlMs, tags, signal });
   }
 
   invalidate(pattern?: string | RegExp): void {
@@ -131,9 +143,7 @@ class ApiCacheService {
   }
 
   clear(): void {
-    this.sessionEpoch += 1;
-    this.cache.clear();
-    this.inFlightRequests.clear();
+    this.bumpSessionGeneration();
   }
 }
 

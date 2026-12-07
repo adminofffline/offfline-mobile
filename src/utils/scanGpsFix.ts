@@ -1,12 +1,6 @@
 /**
  * Scan GPS fix rules (pure — no React Native imports, so it can be unit-tested with Node).
- *
- * While a scanner is open, LocationContext keeps a live high-frequency GPS watch and caches the
- * latest real fix. A scan uses that cached fix instantly when it is still trustworthy; otherwise
- * a fresh GPS lock is taken. A fix is never invented and never reused once it is stale.
  */
-
-import { CONFIG } from '../constants/config';
 
 export interface ScanFix {
   latitude: number;
@@ -17,10 +11,23 @@ export interface ScanFix {
   timestamp: number;
 }
 
-export const getScanFixMaxAgeMs = () => CONFIG.SCAN_FIX_MAX_AGE_MS;
-export const getScanFixMaxAccuracyM = () => CONFIG.SCAN_FIX_MAX_ACCURACY_M;
-export const SCAN_FIX_MAX_AGE_MS = CONFIG.SCAN_FIX_MAX_AGE_MS;
-export const SCAN_FIX_MAX_ACCURACY_M = CONFIG.SCAN_FIX_MAX_ACCURACY_M;
+export const SCAN_FIX_MAX_AGE_MS = 60000;
+export const SCAN_FIX_MAX_ACCURACY_M = 200;
+
+let runtimeMaxAgeMs = SCAN_FIX_MAX_AGE_MS;
+let runtimeMaxAccuracyM = SCAN_FIX_MAX_ACCURACY_M;
+
+export function setScanGpsLimits(limits: { maxAgeMs?: number; maxAccuracyM?: number }) {
+  if (typeof limits.maxAgeMs === 'number' && limits.maxAgeMs > 0) {
+    runtimeMaxAgeMs = limits.maxAgeMs;
+  }
+  if (typeof limits.maxAccuracyM === 'number' && limits.maxAccuracyM > 0) {
+    runtimeMaxAccuracyM = limits.maxAccuracyM;
+  }
+}
+
+export const getScanFixMaxAgeMs = () => runtimeMaxAgeMs;
+export const getScanFixMaxAccuracyM = () => runtimeMaxAccuracyM;
 
 /** True for a real device fix usable for a scan right now. */
 export function isUsableScanFix(fix: ScanFix | null | undefined, now: number = Date.now()): fix is ScanFix {
@@ -33,8 +40,8 @@ export function isUsableScanFix(fix: ScanFix | null | undefined, now: number = D
       !(fix.latitude === 0 && fix.longitude === 0) &&
       Number.isFinite(fix.accuracy) &&
       fix.accuracy > 0 &&
-      fix.accuracy <= CONFIG.SCAN_FIX_MAX_ACCURACY_M &&
+      fix.accuracy <= runtimeMaxAccuracyM &&
       Number.isFinite(fix.timestamp) &&
-      now - fix.timestamp <= CONFIG.SCAN_FIX_MAX_AGE_MS
+      now - fix.timestamp <= runtimeMaxAgeMs
   );
 }

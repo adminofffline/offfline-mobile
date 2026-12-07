@@ -20,7 +20,7 @@ const LINKING_CONFIG = {
 };
 
 export function RootNavigator() {
-  const { user, token, role, loading, signOut } = useAuth();
+  const { user, token, role, loading, sessionError, retrySession, signOut } = useAuth();
   const [maintenanceMode, setMaintenanceMode] = useState(CONFIG.MAINTENANCE_MODE);
 
   useEffect(() => {
@@ -42,6 +42,17 @@ export function RootNavigator() {
         onRetry={() => {
           hydrateRuntimeConfig(true).catch(() => {});
         }}
+      />
+    );
+  }
+
+  if (sessionError && !user) {
+    return (
+      <ErrorScreen
+        status="NETWORK"
+        message={sessionError}
+        onRetry={retrySession}
+        onReturnDashboard={signOut}
       />
     );
   }

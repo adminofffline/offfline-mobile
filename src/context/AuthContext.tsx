@@ -17,6 +17,8 @@ interface AuthContextType {
   permissions: string[];
   hasPermission: (permission: string) => boolean;
   loading: boolean;
+  sessionError: string | null;
+  retrySession: () => Promise<void>;
   signIn: (phoneOrEmail: string, password: string, selectedRole?: string) => Promise<{ success: boolean; message?: string }>;
   signOut: () => Promise<void>;
   updateProfile: (data: any) => Promise<boolean>;
@@ -41,7 +43,7 @@ export function isSupportedMobileRole(roleInput?: string): boolean {
 
 function clearAllSessionState() {
   stopRealtimeSync();
-  apiCache.clear();
+  apiCache.bumpSessionGeneration();
   clearPincodeCache();
   resetClockCache();
   clearAuthenticatedRuntimeConfig();
@@ -52,6 +54,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const isAuthenticatingRef = useRef(false);
 
   const signOut = useCallback(async () => {
@@ -64,9 +67,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setToken(null);
     setRole(null);
+    setSessionError(null);
   }, []);
 
   const restoreSession = useCallback(async () => {
+    setSessionError(null);
     try {
       await SecureStorage.init();
       const savedToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
@@ -89,13 +94,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if ([401, 403].includes(err?.response?.status)) {
         clearAllSessionState();
         await SecureStorage.clearSession();
+        setUser(null);
+        setToken(null);
+        setRole(null);
       } else {
-        console.warn('Failed to restore mobile auth session:', err);
+        setSessionError(err?.response?.data?.message || 'Unable to reach Offfline servers. Check your connection and retry.');
       }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const retrySession = useCallback(async () => {
+    setLoading(true);
+    await restoreSession();
+  }, [restoreSession]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -217,12 +230,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       permissions,
       hasPermission,
       loading,
+      sessionError,
+      retrySession,
       signIn,
       signOut,
       updateProfile,
       refreshProfile,
     }),
-    [user, token, role, permissions, hasPermission, loading, signIn, signOut, updateProfile, refreshProfile]
+    [user, token, role, permissions, hasPermission, loading, sessionError, retrySession, signIn, signOut, updateProfile, refreshProfile]
   );
 
   return (

@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
+import { setScanGpsLimits } from '../utils/scanGpsFix';
+import { setScanFrameLimits } from '../utils/scanFrameGate';
 
 export interface RuntimeValidationRules {
   minPasswordLength?: number;
@@ -280,7 +282,17 @@ export function applyRuntimeConfig(rawPayload: unknown): boolean {
     changed = true;
   }
 
-  if (changed) notifyListeners();
+  if (changed) {
+    setScanGpsLimits({
+      maxAgeMs: CONFIG.SCAN_FIX_MAX_AGE_MS,
+      maxAccuracyM: CONFIG.SCAN_FIX_MAX_ACCURACY_M,
+    });
+    setScanFrameLimits({
+      cooldownMs: CONFIG.FRAME_COOLDOWN_MS,
+      maxConcurrentScans: CONFIG.MAX_CONCURRENT_SCANS,
+    });
+    notifyListeners();
+  }
   return changed;
 }
 

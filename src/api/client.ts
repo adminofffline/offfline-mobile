@@ -50,6 +50,21 @@ const publicAuthRoutes = new Set([
 let refreshInFlight: { accessToken: string; promise: Promise<string | null> } | null = null;
 let lastRotation: { from: string; to: string } | null = null;
 
+export async function refreshSessionToken(): Promise<string | null> {
+  const accessToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
+  if (!accessToken) return null;
+  if (refreshInFlight?.accessToken !== accessToken) {
+    const renewal = {
+      accessToken,
+      promise: renewAccessToken(accessToken).finally(() => {
+        if (refreshInFlight === renewal) refreshInFlight = null;
+      }),
+    };
+    refreshInFlight = renewal;
+  }
+  return refreshInFlight.promise;
+}
+
 async function renewAccessToken(accessToken: string): Promise<string | null> {
   const refreshToken = await SecureStorage.getRefreshToken();
   if (SecureStorage.getCachedToken() !== accessToken) return null;
