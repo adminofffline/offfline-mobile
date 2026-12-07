@@ -1,10 +1,8 @@
 export type UserRole =
-  | 'WATER_PLANT'
-  | 'DISTRIBUTOR'
-  | 'MANUFACTURER'
   | 'ADMIN'
   | 'BRAND'
-  | 'AD_AGENCY'
+  | 'WATER_PLANT'
+  | 'DISTRIBUTOR'
   | 'PRINTING_PRESS';
 
 export interface User {
@@ -162,7 +160,7 @@ export interface DistributorScanRecord {
 export interface SettlementLedgerRecord {
   id: string;
   settlement_id: string;
-  payee_role: 'PLANT' | 'DISTRIBUTOR' | 'PRESS';
+  payee_role: 'WATER_PLANT' | 'DISTRIBUTOR' | 'PRINTING_PRESS';
   payee_id: string;
   payee_name: string;
   campaign_id: string;

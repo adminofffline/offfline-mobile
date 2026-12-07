@@ -103,7 +103,7 @@ export const DistributorProfileModal: React.FC<DistributorProfileModalProps> = (
                 <Truck size={20} color={COLORS.distributorAccent} />
               </View>
               <View>
-                <Text style={styles.headerTitle}>Distributor Agency Profile</Text>
+                <Text style={styles.headerTitle}>Distributor Profile</Text>
                 <Text style={styles.headerSubtitle}>Warehouse logistics & payout account</Text>
               </View>
             </View>
@@ -127,7 +127,7 @@ export const DistributorProfileModal: React.FC<DistributorProfileModalProps> = (
 
             <View style={styles.formCard}>
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>DISTRIBUTOR AGENCY NAME</Text>
+                <Text style={styles.label}>DISTRIBUTOR NAME</Text>
                 <TextInput
                   style={styles.input}
                   value={companyName}

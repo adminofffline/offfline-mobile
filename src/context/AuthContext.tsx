@@ -27,18 +27,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-export function normalizeRole(roleInput?: string): UserRole {
-  if (!roleInput) return 'WATER_PLANT';
-  const r = String(roleInput).toUpperCase().trim();
-  if (r.includes('DISTRIBUTOR')) return 'DISTRIBUTOR';
-  if (r.includes('PLANT') || r.includes('MFR') || r.includes('MANUFACTURER')) return 'WATER_PLANT';
-  return 'WATER_PLANT';
-}
-
-export function isSupportedMobileRole(roleInput?: string): boolean {
-  if (!roleInput) return false;
-  const r = String(roleInput).toUpperCase().trim();
-  return r.includes('DISTRIBUTOR') || r.includes('PLANT') || r.includes('MFR') || r.includes('MANUFACTURER');
+export function isSupportedMobileRole(role: unknown): role is 'WATER_PLANT' | 'DISTRIBUTOR' {
+  return role === 'WATER_PLANT' || role === 'DISTRIBUTOR';
 }
 
 function clearAllSessionState() {
@@ -80,7 +70,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const res = await authApi.me();
         const fetchedUser = res.data?.user || res.data?.profile;
         if (fetchedUser) {
-          const fetchedRole = normalizeRole(fetchedUser.role);
+          if (!isSupportedMobileRole(fetchedUser.role)) {
+            clearAllSessionState();
+            await SecureStorage.clearSession();
+            setUser(null);
+            setToken(null);
+            setRole(null);
+            return;
+          }
+          const fetchedRole: UserRole = fetchedUser.role;
           await SecureStorage.setUser(fetchedUser);
           setToken(savedToken);
           setUser(fetchedUser);
@@ -142,12 +140,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await authApi.login(payload);
       if (res.data?.token && res.data?.user) {
         const u = res.data.user;
-        const normalized = normalizeRole(u.role || selectedRole);
 
         if (!isSupportedMobileRole(u.role)) {
           return {
             success: false,
-            message: 'This mobile app is exclusively for Water Plant and Distributor operations. Please use the Web portal for Admin/Brand accounts.',
+            message: 'This mobile app is exclusively for Water Plant and Distributor operations. Please use the Web portal for other accounts.',
           };
         }
 
@@ -160,7 +157,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setToken(res.data.token);
         setUser(u);
-        setRole(normalized);
+        setRole(u.role);
         hydrateRuntimeConfig({ authToken: res.data.token }).catch(() => {});
         startRealtimeSync();
         return { success: true };
