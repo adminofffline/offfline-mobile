@@ -4,7 +4,7 @@ import { ArrowLeft, Truck, Check } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../../constants/theme';
 import { authApi } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
-import { emailError } from '../../utils/validation';
+import { emailError, passwordError } from '../../utils/validation';
 import { PasswordInput } from '../../components/PasswordInput';
 import { normalizeApiError } from '../../utils/apiError';
 
@@ -29,7 +29,8 @@ export function DistributorRegisterScreen({ navigation }: any) {
     if (emailProblem) return setError(emailProblem);
     if (!/^\d{10}$/.test(form.phone)) return setError('Please enter a valid 10-digit mobile number');
     if (!/^[a-zA-Z0-9._-]{2,256}@[a-zA-Z]{2,64}$/.test(form.upi.trim())) return setError('Please enter a valid Settlement UPI ID (e.g. name@okhdfcbank)');
-    if (form.password.length < 6) return setError('Password must be at least 6 characters');
+    const pwdProblem = passwordError(form.password);
+    if (pwdProblem) return setError(pwdProblem);
     if (form.password !== form.confirmPwd) return setError('Passwords do not match');
 
     setLoading(true);

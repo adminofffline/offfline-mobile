@@ -1,31 +1,3 @@
-export interface LocalityProfile {
-  name: string;
-  pincode: string;
-}
-
-export const CHENNAI_LOCALITY_PROFILES: Record<string, LocalityProfile> = {
-  '600001': { name: 'Chennai GPO', pincode: '600001' },
-  '600002': { name: 'Anna Road', pincode: '600002' },
-  '600003': { name: 'Park Town', pincode: '600003' },
-  '600004': { name: 'Mylapore', pincode: '600004' },
-  '600005': { name: 'Chepauk', pincode: '600005' },
-  '600006': { name: 'DPI', pincode: '600006' },
-  '600007': { name: 'Vepery', pincode: '600007' },
-  '600008': { name: 'Egmore', pincode: '600008' },
-  '600010': { name: 'Kilpauk', pincode: '600010' },
-  '600011': { name: 'Perambur', pincode: '600011' },
-  '600017': { name: 'T. Nagar', pincode: '600017' },
-  '600020': { name: 'Adyar', pincode: '600020' },
-  '600032': { name: 'Guindy', pincode: '600032' },
-  '600040': { name: 'Anna Nagar', pincode: '600040' },
-  '600042': { name: 'Velachery', pincode: '600042' },
-};
-
-/** All Chennai zones as "Name (pincode)", sorted by pincode — single source for zone pickers. */
-export const CHENNAI_ZONE_LABELS: string[] = Object.values(CHENNAI_LOCALITY_PROFILES)
-  .sort((a, b) => a.pincode.localeCompare(b.pincode))
-  .map((p) => `${p.name} (${p.pincode})`);
-
 /**
  * Strict GPS resolver: Does NOT fabricate synthetic coordinates.
  * Returns null so callers must rely on genuine device GPS hardware.
@@ -109,4 +81,3 @@ export function isValidQrId(raw: string): boolean {
   const cleanId = extractCleanQrId(raw);
   return typeof cleanId === 'string' && cleanId.length >= 3;
 }
-

@@ -28,6 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { authApi } from '../api/auth';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../constants/theme';
 import { CONFIG } from '../constants/config';
+import { passwordError } from '../utils/validation';
 import { NativePressable } from './common/NativePressable';
 
 interface UserMenuModalProps {
@@ -56,8 +57,9 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
       setPasswordStatus({ type: 'error', message: 'Enter your current password.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordStatus({ type: 'error', message: 'New password must be at least 6 characters.' });
+    const pwdProblem = passwordError(newPassword);
+    if (pwdProblem) {
+      setPasswordStatus({ type: 'error', message: pwdProblem });
       return;
     }
     if (newPassword !== confirmPassword) {

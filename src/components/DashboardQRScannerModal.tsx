@@ -41,7 +41,7 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
 import { useLocation } from '../context/LocationContext';
 import { extractCleanQrId, toCanonicalQrUrl, isValidQrId } from '../utils/locationProfiles';
-import { createScanFrameGate, MAX_CONCURRENT_SCANS } from '../utils/scanFrameGate';
+import { createScanFrameGate, getMaxConcurrentScans } from '../utils/scanFrameGate';
 
 const { width } = Dimensions.get('window');
 const SCAN_FRAME_SIZE = Math.min(width - 64, 270);
@@ -385,7 +385,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       // Rapid scanning: different cans are verified in parallel (up to MAX_CONCURRENT_SCANS),
       // so the camera never sits idle waiting for one server reply. The same can is still
       // never sent twice (frame gate in-flight lock + cooldown above).
-      if (!isManual && frameGateRef.current.activeCount() >= MAX_CONCURRENT_SCANS) return;
+      if (!isManual && frameGateRef.current.activeCount() >= getMaxConcurrentScans()) return;
 
       frameGateRef.current.begin(frameKeys);
       setScanInFlight(true);

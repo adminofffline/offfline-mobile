@@ -81,7 +81,11 @@ import { normalizeApiError } from '../../utils/apiError';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
 import {
-  DISTRIBUTOR_RATE_PER_CAN,
+  CONFIG,
+  subscribeConfigChanges,
+} from '../../constants/config';
+import { subscribeRealtime } from '../../services/realtimeClient';
+import {
   formatSettlementAmount,
   readDistributorSettlements,
   type DistributorSettlement as SettlementRecord,
@@ -133,13 +137,13 @@ const RupeeBadgeIcon = ({ size = 20, color = '#7C3AED' }: { size?: number; color
 );
 
 const cleanLocationDisplay = (loc?: string): string => {
-  if (!loc) return 'Chennai';
+  if (!loc) return '';
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
     .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
-    .trim() || 'Chennai';
+    .trim();
 };
 
 // ── Apple Shimmer Skeleton Block ──
@@ -407,11 +411,11 @@ function mapDistributorScan(scan: any, index: number, fromAudit = false): ScanRe
     campaign_title: scan.campaign_name || scan.campaign_title || (fromAudit ? 'Offfline Partner Campaign' : 'Offfline Campaign'),
     campaignId: String(scan.campaign_id || ''),
     brandName: scan.brand_name || '',
-    location_name: scan.location_name || (fromAudit ? 'Chennai Zone' : 'Chennai Hub'),
+    location_name: scan.location_name || '',
     scanDay: scannedAt ? getScanDay(scannedAt) : '',
     deliveryTime: scannedAt
       ? new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-      : '11:30 AM',
+      : '',
     status: 'VERIFIED',
   };
 }
@@ -431,7 +435,9 @@ const DistributorScanCardItem = React.memo(({
         <View style={styles.scanCardTextWrap}>
           <Text style={styles.scanCanId}>{scan.can_id}</Text>
           <Text style={styles.scanCampaignSub} numberOfLines={1}>
-            {scan.campaign_title} • {cleanLocationDisplay(scan.location_name)}
+            {cleanLocationDisplay(scan.location_name)
+              ? `${scan.campaign_title} • ${cleanLocationDisplay(scan.location_name)}`
+              : scan.campaign_title}
           </Text>
         </View>
       </View>
@@ -662,6 +668,13 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // Data
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [ledgerRecords, setLedgerRecords] = useState<SettlementRecord[]>([]);
+  const [distributorRate, setDistributorRate] = useState<number | null>(CONFIG.DISTRIBUTOR_RATE_PER_CAN);
+
+  useEffect(() => {
+    return subscribeConfigChanges((cfg) => {
+      setDistributorRate(cfg.DISTRIBUTOR_RATE_PER_CAN);
+    });
+  }, []);
 
   // Lazy Loading / Pagination (10 items per page with infinite scroll)
   const PAGE_SIZE = 10;
@@ -739,12 +752,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
       let primaryError: unknown = null;
       const [distRes, publicRes, settRes, profileRes] = await Promise.all([
         // Today's deliveries (whole day) — the scan log stays complete after the app is reopened.
-        distributorApi.getScans({ today_only: true }, true).catch((err) => {
+        distributorApi.getScans({ today_only: true }, forceRefresh).catch((err) => {
           primaryError = err;
           return null;
         }),
         api.get('/public/scan-audit?limit=50').catch(() => null),
-        distributorApi.getSettlements(undefined, true).catch((err) => {
+        distributorApi.getSettlements(undefined, forceRefresh).catch((err) => {
           primaryError = primaryError || err;
           return null;
         }),
@@ -819,10 +832,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
   useEffect(() => {
     loadProductionData();
-    const interval = setInterval(() => {
-      loadProductionData(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    return subscribeRealtime(['scans', 'settlements', 'campaigns', 'dashboard', 'pricing'], () => {
+      loadProductionData(true);
+    });
   }, [loadProductionData]);
 
   useEffect(() => {
@@ -930,7 +942,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             campaign_title: res.data.campaign_title || res.data.campaign?.title || 'Live Delivery Batch',
             campaignId: String(res.data.campaign_id || res.data.campaign?._id || ''),
             brandName: res.data.brand_name || res.data.campaign?.brand || '',
-            location_name: res.data.location_name || 'Chennai Central Hub',
+            location_name: res.data.location_name || '',
             scanDay: getScanDay(scannedAt),
             deliveryTime: formattedDeliveryTime,
             status: 'VERIFIED',
@@ -1205,13 +1217,15 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <AnimatedGlassMetricTile
                   icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
                   iconBgColor="#F5F3FF"
-                  unitText={formatSettlementAmount(DISTRIBUTOR_RATE_PER_CAN) + ' / can'}
+                  unitText={distributorRate !== null ? `${formatSettlementAmount(distributorRate)} / can` : 'Rate unavailable'}
                   unitTextColor="#7C3AED"
                   unitBgColor="#F5F3FF"
                   value={
                     loadError && scans.length === 0
                       ? '—'
-                      : `₹${(scans.length * DISTRIBUTOR_RATE_PER_CAN).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
+                      : distributorRate !== null
+                      ? `₹${(scans.length * distributorRate).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
+                      : 'Unavailable'
                   }
                   label="Estimated Commission"
                   delay={60}
@@ -1624,7 +1638,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                       style={styles.modalTextInput}
                       value={profileDeliveryCapacity}
                       onChangeText={setProfileDeliveryCapacity}
-                      placeholder="10,000 cans/day"
+                      placeholder="Enter daily capacity"
                       placeholderTextColor="#94A3B8"
                     />
                   </View>

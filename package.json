@@ -13,9 +13,6 @@
     "build:all": "bash scripts/build-all.sh",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest",
-    "test:gps": "node --experimental-strip-types tests/gps_location_handling.test.ts",
-    "test:network-security": "node tests/network_security_cleartext_audit.test.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

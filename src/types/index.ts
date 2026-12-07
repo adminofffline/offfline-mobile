@@ -32,6 +32,8 @@ export interface User {
   avatar?: string;
   status?: 'Pending' | 'Pending Approval' | 'Approved' | 'Rejected';
   rejectionReason?: string;
+  permissions?: string[];
+  capabilities?: Record<string, boolean>;
   plant_profile?: {
     plant_name?: string;
     water_brand_name?: string;

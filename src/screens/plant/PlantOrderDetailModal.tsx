@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 import { PlantBottlingOrder } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
+import { CONFIG } from '../../constants/config';
 import { StatusBadge } from '../../components/StatusBadge';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
@@ -149,12 +150,18 @@ export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
               <View style={styles.termsRow}>
                 <View style={styles.termBox}>
                   <Text style={styles.termLabel}>Plant Commission Rate</Text>
-                  <Text style={styles.termValue}>₹10.00 / can</Text>
+                  <Text style={styles.termValue}>
+                    {CONFIG.PLANT_RATE_PER_CAN !== null
+                      ? `₹${CONFIG.PLANT_RATE_PER_CAN.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / can`
+                      : 'Recorded on settlement'}
+                  </Text>
                 </View>
                 <View style={styles.termBox}>
                   <Text style={styles.termLabel}>Est. Total Payout</Text>
                   <Text style={[styles.termValue, { color: COLORS.plantAccent }]}>
-                    ₹{((order.quantityNum || 0) * 10).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    {CONFIG.PLANT_RATE_PER_CAN !== null
+                      ? `₹${((order.quantityNum || 0) * CONFIG.PLANT_RATE_PER_CAN).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+                      : 'Unavailable'}
                   </Text>
                 </View>
               </View>

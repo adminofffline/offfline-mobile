@@ -5,11 +5,17 @@ import { authApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import apiCache from '../api/cache';
 import { normalizeApiError } from '../utils/apiError';
+import { clearPincodeCache } from '../api/pincode';
+import { clearAuthenticatedRuntimeConfig, hydrateRuntimeConfig } from '../constants/config';
+import { resetClockCache } from '../services/clockService';
+import { startRealtimeSync, stopRealtimeSync } from '../services/realtimeClient';
 
 interface AuthContextType {
   user: User | null;
   token: string | null;
   role: UserRole | null;
+  permissions: string[];
+  hasPermission: (permission: string) => boolean;
   loading: boolean;
   signIn: (phoneOrEmail: string, password: string, selectedRole?: string) => Promise<{ success: boolean; message?: string }>;
   signOut: () => Promise<void>;
@@ -33,6 +39,14 @@ export function isSupportedMobileRole(roleInput?: string): boolean {
   return r.includes('DISTRIBUTOR') || r.includes('PLANT') || r.includes('MFR') || r.includes('MANUFACTURER');
 }
 
+function clearAllSessionState() {
+  stopRealtimeSync();
+  apiCache.clear();
+  clearPincodeCache();
+  resetClockCache();
+  clearAuthenticatedRuntimeConfig();
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -44,6 +58,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await authApi.logout().catch(() => {});
     } catch (e) {}
+    clearAllSessionState();
     await SecureStorage.clearSession();
     apiCache.clear();
     setUser(null);
@@ -55,47 +70,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await SecureStorage.init();
       const savedToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
-      const savedUser = SecureStorage.getCachedUser() || (await SecureStorage.getUser());
 
-      if (savedToken && savedUser) {
-        setToken(savedToken);
-        const userRole = normalizeRole(savedUser.role);
-        setUser(savedUser);
-        setRole(userRole);
-        // Instant 0ms transition: unblock loading immediately with cached session
-        setLoading(false);
-
-        // Validate / refresh token with live backend asynchronously in background
-        authApi.me()
-          .then(async (res) => {
-            if (res.data?.user || res.data?.profile) {
-              const fetchedUser = res.data.user || res.data.profile;
-              const fetchedRole = normalizeRole(fetchedUser.role);
-              setUser(fetchedUser);
-              setRole(fetchedRole);
-              await SecureStorage.setUser(fetchedUser);
-            }
-          })
-          .catch((err) => {
-            if (err.response?.status === 401) {
-              signOut();
-            }
-          });
-        return;
+      if (savedToken) {
+        const res = await authApi.me();
+        const fetchedUser = res.data?.user || res.data?.profile;
+        if (fetchedUser) {
+          const fetchedRole = normalizeRole(fetchedUser.role);
+          await SecureStorage.setUser(fetchedUser);
+          setToken(savedToken);
+          setUser(fetchedUser);
+          setRole(fetchedRole);
+          hydrateRuntimeConfig({ authToken: savedToken }).catch(() => {});
+          startRealtimeSync();
+          return;
+        }
       }
-    } catch (e) {
-      console.warn('Failed to restore mobile auth session:', e);
+    } catch (err: any) {
+      if ([401, 403].includes(err?.response?.status)) {
+        clearAllSessionState();
+        await SecureStorage.clearSession();
+      } else {
+        console.warn('Failed to restore mobile auth session:', err);
+      }
     } finally {
       setLoading(false);
     }
-  }, [signOut]);
+  }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      signOut();
+      clearAllSessionState();
+      setUser(null);
+      setToken(null);
+      setRole(null);
     });
     restoreSession();
-  }, [restoreSession, signOut]);
+    return () => {
+      setUnauthorizedHandler(null);
+      stopRealtimeSync();
+    };
+  }, [restoreSession]);
 
   const signIn = useCallback(async (phoneOrEmail: string, password: string, selectedRole = 'WATER_PLANT') => {
     if (isAuthenticatingRef.current) {
@@ -124,6 +138,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           };
         }
 
+        clearAllSessionState();
         await SecureStorage.setToken(res.data.token);
         if (res.data.refreshToken || res.data.refresh_token) {
           await SecureStorage.setRefreshToken(res.data.refreshToken || res.data.refresh_token);
@@ -133,6 +148,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setToken(res.data.token);
         setUser(u);
         setRole(normalized);
+        hydrateRuntimeConfig({ authToken: res.data.token }).catch(() => {});
+        startRealtimeSync();
         return { success: true };
       }
       return { success: false, message: res.data?.message || 'Login failed' };
@@ -142,7 +159,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticatingRef.current = false;
     }
   }, []);
-
 
   const updateProfile = useCallback(async (data: any): Promise<boolean> => {
     try {
@@ -170,18 +186,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {}
   }, []);
 
+  const permissions = useMemo(() => {
+    if (user && Array.isArray(user.permissions)) return user.permissions;
+    if (user?.capabilities && typeof user.capabilities === 'object') {
+      return Object.entries(user.capabilities)
+        .filter(([, allowed]) => Boolean(allowed))
+        .map(([key]) => key);
+    }
+    return [];
+  }, [user]);
+
+  const hasPermission = useCallback(
+    (permission: string) => {
+      if (user?.capabilities && permission in user.capabilities) {
+        return Boolean(user.capabilities[permission]);
+      }
+      if (user && Array.isArray(user.permissions)) {
+        return user.permissions.includes(permission);
+      }
+      return true;
+    },
+    [user]
+  );
+
   const contextValue = useMemo(
     () => ({
       user,
       token,
       role,
+      permissions,
+      hasPermission,
       loading,
       signIn,
       signOut,
       updateProfile,
       refreshProfile,
     }),
-    [user, token, role, loading, signIn, signOut, updateProfile, refreshProfile]
+    [user, token, role, permissions, hasPermission, loading, signIn, signOut, updateProfile, refreshProfile]
   );
 
   return (

@@ -1,4 +1,5 @@
 import api from './client';
+import { SecureStorage } from '../utils/secureStorage';
 
 export const authApi = {
   login: (data: { phone?: string; email?: string; password: string; role?: string }) =>
@@ -32,14 +33,32 @@ export const authApi = {
 
   updateProfile: (data: any) => api.put('/auth/profile', data),
 
-  changePassword: (data: { current_password?: string; new_password?: string }) =>
-    api.post('/auth/change-password', data),
+  changePassword: async (data: { current_password?: string; new_password?: string }) => {
+    const response = await api.post('/auth/change-password', data);
+    const cachedToken = SecureStorage.getCachedToken();
+    const authHeader = response.config?.headers?.Authorization;
+    if (cachedToken && authHeader === `Bearer ${cachedToken}`) {
+      const nextToken = response.data?.token;
+      const nextRefresh = response.data?.refresh_token || response.data?.refreshToken;
+      const writes: Promise<void>[] = [];
+      if (typeof nextToken === 'string' && nextToken) {
+        writes.push(SecureStorage.setToken(nextToken));
+      }
+      if (typeof nextRefresh === 'string' && nextRefresh) {
+        writes.push(SecureStorage.setRefreshToken(nextRefresh));
+      }
+      if (writes.length > 0) {
+        await Promise.all(writes);
+      }
+    }
+    return response;
+  },
 
   refresh: (refresh_token: string) =>
     api.post('/auth/refresh-token', { refresh_token }),
 
-  logout: (all = false) =>
-    api.post('/auth/logout', { all }),
+  logout: async (all = false) =>
+    api.post('/auth/logout', { all, refresh_token: await SecureStorage.getRefreshToken() }),
 
   sendOtp: (phone: string, role?: string, purpose = 'REGISTER') =>
     api.post('/auth/send-otp', { phone, role, purpose }),
@@ -47,11 +66,11 @@ export const authApi = {
   verifyOtp: (phone: string, code: string, purpose = 'REGISTER') =>
     api.post('/auth/verify-otp', { phone, code, purpose }),
 
-  forgotPassword: (email: string) =>
-    api.post('/auth/send-otp', { phone: email, purpose: 'PASSWORD_RESET' }),
+  forgotPassword: (identifier: string) =>
+    api.post('/auth/forgot-password', { identifier }),
 
-  resetPassword: (token: any, password?: any) =>
-    api.post('/auth/verify-otp', typeof token === 'object' ? token : { token, password }),
+  resetPassword: (data: { identifier: string; code: string; new_password: string }) =>
+    api.post('/auth/reset-password', data),
 };
 
 export default authApi;

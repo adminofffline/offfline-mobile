@@ -2,28 +2,42 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Clock, ShieldCheck } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../constants/theme';
+import { fetchBackendClock, getServerNow } from '../services/clockService';
 
 interface CountdownTimerProps {
-  targetHourIST?: number; // 22 for 10 PM (Plant), 18 for 6 PM (Distributor)
+  targetHourIST?: number;
   label?: string;
 }
 
 export const CountdownTimer: React.FC<CountdownTimerProps> = ({
-  targetHourIST = 22,
+  targetHourIST,
   label = '24H Settlement Payout Cycle',
 }) => {
-  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number }>({
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-  });
+  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number } | null>(null);
+  const [scheduleHour, setScheduleHour] = useState<number | null>(targetHourIST ?? null);
+  const [scheduleMinute, setScheduleMinute] = useState<number>(0);
 
   useEffect(() => {
+    let active = true;
+    fetchBackendClock().then((state) => {
+      if (!active || !state) return;
+      if (targetHourIST === undefined && state.settlementHour !== null) {
+        setScheduleHour(state.settlementHour);
+        setScheduleMinute(state.settlementMinute ?? 0);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [targetHourIST]);
+
+  useEffect(() => {
+    if (scheduleHour === null) return;
+
     const updateCountdown = () => {
-      const now = new Date();
-      // Compute next target time today or tomorrow
-      const target = new Date();
-      target.setHours(targetHourIST, 0, 0, 0);
+      const now = getServerNow();
+      const target = new Date(now.getTime());
+      target.setHours(scheduleHour, scheduleMinute, 0, 0);
 
       if (now.getTime() > target.getTime()) {
         target.setDate(target.getDate() + 1);
@@ -40,7 +54,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
     updateCountdown();
     const interval = setInterval(updateCountdown, 1000);
     return () => clearInterval(interval);
-  }, [targetHourIST]);
+  }, [scheduleHour, scheduleMinute]);
 
   const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -59,17 +73,17 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
 
       <View style={styles.timerRow}>
         <View style={styles.timeBox}>
-          <Text style={styles.timeVal}>{pad(timeLeft.hours)}</Text>
+          <Text style={styles.timeVal}>{timeLeft ? pad(timeLeft.hours) : '--'}</Text>
           <Text style={styles.timeUnit}>HOURS</Text>
         </View>
         <Text style={styles.colon}>:</Text>
         <View style={styles.timeBox}>
-          <Text style={styles.timeVal}>{pad(timeLeft.minutes)}</Text>
+          <Text style={styles.timeVal}>{timeLeft ? pad(timeLeft.minutes) : '--'}</Text>
           <Text style={styles.timeUnit}>MINS</Text>
         </View>
         <Text style={styles.colon}>:</Text>
         <View style={styles.timeBox}>
-          <Text style={styles.timeVal}>{pad(timeLeft.seconds)}</Text>
+          <Text style={styles.timeVal}>{timeLeft ? pad(timeLeft.seconds) : '--'}</Text>
           <Text style={styles.timeUnit}>SECS</Text>
         </View>
       </View>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { AuthNavigator } from './AuthNavigator';
@@ -8,6 +8,7 @@ import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { ErrorScreen } from '../components/common/ErrorScreen';
 import { BrandedLoadingOverlay } from '../components/common/BrandedLoadingOverlay';
+import { CONFIG, hydrateRuntimeConfig, subscribeConfigChanges } from '../constants/config';
 
 const LINKING_CONFIG = {
   prefixes: ['offfline://', 'https://offfline.in'],
@@ -20,9 +21,29 @@ const LINKING_CONFIG = {
 
 export function RootNavigator() {
   const { user, token, role, loading, signOut } = useAuth();
+  const [maintenanceMode, setMaintenanceMode] = useState(CONFIG.MAINTENANCE_MODE);
+
+  useEffect(() => {
+    return subscribeConfigChanges((cfg) => {
+      setMaintenanceMode(cfg.MAINTENANCE_MODE);
+    });
+  }, []);
 
   if (loading) {
     return <BrandedLoadingOverlay visible={true} message="Restoring your session..." />;
+  }
+
+  if (maintenanceMode) {
+    return (
+      <ErrorScreen
+        status={503}
+        title="Scheduled Maintenance"
+        message="Offfline is currently undergoing maintenance. Please try again shortly."
+        onRetry={() => {
+          hydrateRuntimeConfig(true).catch(() => {});
+        }}
+      />
+    );
   }
 
   return (

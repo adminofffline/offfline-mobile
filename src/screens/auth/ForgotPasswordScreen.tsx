@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { ArrowLeft, Key, CheckCircle2, AlertCircle } from 'lucide-react-native';
 import { authApi } from '../../api/auth';
+import { passwordError } from '../../utils/validation';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
@@ -19,18 +20,23 @@ interface ForgotPasswordScreenProps {
 
 export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navigation }) => {
   const [phoneOrEmail, setPhoneOrEmail] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isResending, setIsResending] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [isReset, setIsReset] = useState(false);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleSubmit = async () => {
-    if (isLoading) return;
+    if (isSubmitting || isResending) return;
     if (!phoneOrEmail.trim()) {
       setErrorMessage('Please enter your registered mobile number or email.');
       return;
     }
 
-    setIsLoading(true);
+    setIsSubmitting(true);
     setErrorMessage(null);
 
     try {
@@ -39,7 +45,47 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
     } catch (err: any) {
       setErrorMessage(normalizeApiError(err).message);
     } finally {
-      setIsLoading(false);
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (isSubmitting || isResending) return;
+    if (!phoneOrEmail.trim()) {
+      setErrorMessage('Please enter your registered mobile number or email.');
+      return;
+    }
+
+    setIsResending(true);
+    setErrorMessage(null);
+
+    try {
+      await authApi.forgotPassword(phoneOrEmail.trim());
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.message || 'Failed to send reset code.');
+    } finally {
+      setIsResending(false);
+    }
+  };
+
+  const handleReset = async () => {
+    if (isSubmitting || isResending) return;
+    const pwdProblem = passwordError(password);
+    if (!/^\d{6}$/.test(code) || pwdProblem || password !== confirmation) {
+      setErrorMessage(pwdProblem || 'Enter the six-digit code and matching new passwords.');
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await authApi.resetPassword({ identifier: phoneOrEmail.trim(), code, new_password: password });
+      setPassword('');
+      setConfirmation('');
+      setIsReset(true);
+    } catch (err: any) {
+      setErrorMessage(err.response?.data?.message || 'Could not reset the password.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -56,14 +102,14 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
           <Text style={styles.backBtnText}>Back to Sign In</Text>
         </NativePressable>
 
-        {isSubmitted ? (
+        {isReset ? (
           <View style={styles.card}>
             <View style={styles.iconCircle}>
               <CheckCircle2 size={36} color={COLORS.success} />
             </View>
-            <Text style={styles.title}>Password Reset Sent</Text>
+            <Text style={styles.title}>Password Reset</Text>
             <Text style={styles.desc}>
-              If an account exists for {phoneOrEmail}, a verification code has been dispatched via WhatsApp / SMS.
+              Sign in using your new password.
             </Text>
             <AppleButton
               title="Return to Login"
@@ -72,6 +118,29 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
               onPress={() => navigation.navigate('UnifiedLogin')}
               style={{ width: '100%' }}
             />
+          </View>
+        ) : isSubmitted ? (
+          <View style={styles.card}>
+            <Text style={styles.title}>Choose a new password</Text>
+            <Text style={styles.desc}>Enter the reset code sent to your registered contact.</Text>
+            {errorMessage && (
+              <View style={styles.errorBanner}>
+                <AlertCircle size={15} color={COLORS.error} />
+                <Text style={styles.errorBannerText}>{errorMessage}</Text>
+              </View>
+            )}
+            <View style={styles.inputGroup}>
+              <TextInput style={styles.input} accessibilityLabel="Reset code" placeholder="Six-digit code"
+                keyboardType="number-pad" maxLength={6} value={code} onChangeText={setCode} />
+              <TextInput style={styles.input} accessibilityLabel="New password" placeholder="New password"
+                secureTextEntry autoCapitalize="none" value={password} onChangeText={setPassword} />
+              <TextInput style={styles.input} accessibilityLabel="Confirm password" placeholder="Confirm password"
+                secureTextEntry autoCapitalize="none" value={confirmation} onChangeText={setConfirmation} />
+            </View>
+            <AppleButton title="Reset Password" variant="primary" size="lg" loading={isSubmitting} disabled={isResending}
+              onPress={handleReset} style={{ width: '100%' }} />
+            <AppleButton title="Resend Code" variant="secondary" size="lg" loading={isResending} disabled={isSubmitting}
+              onPress={handleResend} style={{ width: '100%', marginTop: 12 }} />
           </View>
         ) : (
           <View style={styles.card}>
@@ -107,7 +176,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
               title="Send Reset Code"
               variant="primary"
               size="lg"
-              loading={isLoading}
+              loading={isSubmitting}
               onPress={handleSubmit}
               style={{ width: '100%' }}
             />

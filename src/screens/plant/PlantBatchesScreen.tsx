@@ -39,7 +39,6 @@ export const PlantBatchesScreen: React.FC = () => {
   // Instant 0ms hydration from cache
   const cachedBatchesEntry = apiCache.get<any>('manufacturer_batches');
   const cachedBatches = cachedBatchesEntry?.data?.batches || [];
-  const cachedProfile = apiCache.get<any>(`plant_profile_${user?._id || 'me'}`)?.data?.profile?.plant_profile;
 
   const [batches, setBatches] = useState<PlantBatchItem[]>(cachedBatches);
   const [loading, setLoading] = useState(!cachedBatchesEntry);
@@ -48,9 +47,9 @@ export const PlantBatchesScreen: React.FC = () => {
   const [capacityMessage, setCapacityMessage] = useState<string | null>(null);
   const [capacityError, setCapacityError] = useState<string | null>(null);
 
-  const [minCapacity, setMinCapacity] = useState(String(cachedProfile?.min_capacity || 500));
-  const [maxCapacity, setMaxCapacity] = useState(String(cachedProfile?.max_capacity || 50000));
-  const [hasInhousePrinter, setHasInhousePrinter] = useState(Boolean(cachedProfile?.has_inhouse_printer));
+  const [minCapacity, setMinCapacity] = useState('');
+  const [maxCapacity, setMaxCapacity] = useState('');
+  const [hasInhousePrinter, setHasInhousePrinter] = useState(false);
 
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -64,8 +63,8 @@ export const PlantBatchesScreen: React.FC = () => {
       const profRes = await plantApi.getProfile(user?._id, forceRefresh).catch(() => null);
       if (profRes?.data?.profile?.plant_profile) {
         const p = profRes.data.profile.plant_profile;
-        setMinCapacity(String(p.min_capacity || 500));
-        setMaxCapacity(String(p.max_capacity || 50000));
+        if (p.min_capacity != null) setMinCapacity(String(p.min_capacity));
+        if (p.max_capacity != null) setMaxCapacity(String(p.max_capacity));
         setHasInhousePrinter(Boolean(p.has_inhouse_printer));
       }
 
@@ -78,22 +77,28 @@ export const PlantBatchesScreen: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [batches.length, user?._id]);
+  }, [user?._id]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   const handleSaveCapacity = async () => {
+    const minVal = parseInt(minCapacity, 10);
+    const maxVal = parseInt(maxCapacity, 10);
+    if (!Number.isFinite(minVal) || !Number.isFinite(maxVal) || maxVal <= 0) {
+      setCapacityMessage('Please enter valid capacity values');
+      return;
+    }
     setSavingCapacity(true);
     setCapacityMessage(null);
     setCapacityError(null);
     try {
       await plantApi.saveCapacity({
-        min_capacity: parseInt(minCapacity, 10) || 500,
-        max_capacity: parseInt(maxCapacity, 10) || 50000,
+        min_capacity: minVal,
+        max_capacity: maxVal,
         has_inhouse_printer: hasInhousePrinter,
-        city: 'Chennai',
+        city: user?.city || undefined,
       });
       try {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });

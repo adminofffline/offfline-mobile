@@ -65,6 +65,8 @@ import { paymentsApi } from '../../api/payments';
 import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
+import { CONFIG, subscribeConfigChanges } from '../../constants/config';
+import { subscribeRealtime } from '../../services/realtimeClient';
 import { LiquidGlassNavBar } from '../../components/LiquidGlassNavBar';
 import { PoppedBottomSheetModal } from '../../components/PoppedBottomSheetModal';
 import { NativePressable } from '../../components/common/NativePressable';
@@ -79,7 +81,6 @@ import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(64, Math.floor((width - 48) / 4));
-const DEFAULT_PLANT_LOCATION = 'Chennai';
 const DASHBOARD_SIDE_INSET = 16;
 
 // ── Custom Pixel-Perfect SVG Icons (Apple Minimalist Redesign) ──
@@ -172,13 +173,13 @@ const formatCampaignTitle = (title: string) => {
 };
 
 const cleanLocationDisplay = (loc?: string): string => {
-  if (!loc) return 'Chennai';
+  if (!loc) return '';
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
     .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
-    .trim() || 'Chennai';
+    .trim();
 };
 
 // ── Apple Shimmer Skeleton Block ──
@@ -701,7 +702,11 @@ const PlantSettlementCardItem = React.memo(({
               </View>
               <View style={styles.settlementSpecCol}>
                 <Text style={styles.settlementSpecLabel}>PLANT RATE</Text>
-                <Text style={[styles.settlementSpecVal, { color: '#059669' }]}>₹10.00 / can</Text>
+                <Text style={[styles.settlementSpecVal, { color: '#059669' }]}>
+                  {CONFIG.PLANT_RATE_PER_CAN !== null
+                    ? `₹${CONFIG.PLANT_RATE_PER_CAN.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / can`
+                    : 'Recorded on settlement'}
+                </Text>
               </View>
             </View>
 
@@ -710,11 +715,11 @@ const PlantSettlementCardItem = React.memo(({
             <View style={styles.settlementSpecGridRow}>
               <View style={styles.settlementSpecCol}>
                 <Text style={styles.settlementSpecLabel}>FACILITY</Text>
-                <Text style={styles.settlementSpecVal} numberOfLines={1}>{cleanLocationDisplay(record.locationTitle || 'Bottling Facility')}</Text>
+                <Text style={styles.settlementSpecVal} numberOfLines={1}>{cleanLocationDisplay(record.locationTitle) || 'Bottling Facility'}</Text>
               </View>
               <View style={styles.settlementSpecCol}>
                 <Text style={styles.settlementSpecLabel}>SETTLEMENT TIME</Text>
-                <Text style={styles.settlementSpecVal}>{record.deliveryTime || '10:30 AM'}</Text>
+                <Text style={styles.settlementSpecVal}>{record.deliveryTime || '—'}</Text>
               </View>
             </View>
           </View>
@@ -924,7 +929,7 @@ export function PlantDashboardScreen({ navigation }: any) {
     currentUser?.companyName ||
     currentUser?.fullName ||
     (currentUser as any)?.plant_profile?.water_brand_name ||
-    'Acme Global Brands Ltd.'
+    ''
   );
   const [plantIsiNumber, setPlantIsiNumber] = useState(
     currentUser?.isiNumber ||
@@ -932,17 +937,17 @@ export function PlantDashboardScreen({ navigation }: any) {
     (currentUser as any)?.plant_profile?.isi_licence_number ||
     (currentUser as any)?.isi_number ||
     (currentUser as any)?.isi ||
-    'CM/L-8291024'
+    ''
   );
   const [plantAddress, setPlantAddress] = useState(
     currentUser?.address ||
     (currentUser as any)?.plant_profile?.address ||
-    '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'
+    ''
   );
   const [plantCapacity, setPlantCapacity] = useState(() => {
-    const raw = currentUser?.dailyCapacity || (currentUser as any)?.plant_profile?.can_distribution_capacity || '50000';
+    const raw = currentUser?.dailyCapacity || (currentUser as any)?.plant_profile?.can_distribution_capacity || '';
     const digits = String(raw).replace(/[^0-9]/g, '');
-    return digits ? Number(digits).toLocaleString('en-IN') : '50,000';
+    return digits ? Number(digits).toLocaleString('en-IN') : '';
   });
 
   // Password Form States
@@ -993,11 +998,11 @@ export function PlantDashboardScreen({ navigation }: any) {
       let primaryError: unknown = null;
       const [scanAuditRes, plantRes, profileRes, todayScansRes] = await Promise.all([
         api.get('/public/scan-audit?limit=50').catch(() => null),
-        plantApi.getRequests(true).catch((err) => {
+        plantApi.getRequests(forceRefresh).catch((err) => {
           primaryError = primaryError || err;
           return null;
         }),
-        plantApi.getProfile(undefined, true).catch(() => null),
+        plantApi.getProfile(undefined, forceRefresh).catch(() => null),
         // Whole day's scan log for this plant, so it is complete after the app is reopened.
         plantApi.getTodayScans(forceRefresh).catch((err) => {
           primaryError = err;
@@ -1019,7 +1024,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         if (p.daily_capacity || p.dailyCapacity || p.capacity) {
           const capRaw = p.daily_capacity || p.dailyCapacity || p.capacity;
           const capDigits = String(capRaw).replace(/[^0-9]/g, '');
-          setPlantCapacity(capDigits ? Number(capDigits).toLocaleString('en-IN') : '50,000');
+          if (capDigits) setPlantCapacity(Number(capDigits).toLocaleString('en-IN'));
         }
       } else if (currentUser?.fullName) {
         setPlantProfileName(currentUser.fullName);
@@ -1096,15 +1101,16 @@ export function PlantDashboardScreen({ navigation }: any) {
         seenIds.add(reqId);
         seenTitles.add(lowTitle);
 
+        const activePlantRate = Number(req.rate_per_unit ?? req.ratePerUnit ?? CONFIG.PLANT_RATE_PER_CAN ?? 0);
         mappedOrders.push({
           id: reqId,
           campaign: reqTitle,
           brand: reqBrand,
-          location: String(req.location_name || req.target_location || req.location_filter?.city || 'Chennai'),
+          location: String(req.location_name || req.target_location || req.location_filter?.city || ''),
           quantityNum: totalTarget,
           bottledNum: completedCount,
           status: isDone ? 'COMPLETED' : completedCount > 0 ? 'BOTTLING' : 'PENDING',
-          revenue: totalTarget * 10.00,
+          revenue: totalTarget * (Number.isFinite(activePlantRate) ? activePlantRate : 0),
           plant_id: req.plant_id ? String(req.plant_id) : undefined,
           startDate: rawDate ? String(rawDate) : undefined,
         });
@@ -1135,11 +1141,12 @@ export function PlantDashboardScreen({ navigation }: any) {
           seenIds.add(campId);
           seenTitles.add(lowTitle);
 
-          const resolvedLoc = camp.location_filter?.city || 
-            (Array.isArray(camp.location_filter?.sub_locations) ? camp.location_filter.sub_locations.join(', ') : null) || 
-            camp.target_location || 
-            (Array.isArray(camp.target_cities) ? camp.target_cities.join(', ') : 'Chennai');
+          const resolvedLoc = camp.location_filter?.city ||
+            (Array.isArray(camp.location_filter?.sub_locations) ? camp.location_filter.sub_locations.join(', ') : null) ||
+            camp.target_location ||
+            (Array.isArray(camp.target_cities) ? camp.target_cities.join(', ') : '');
 
+          const activeCampRate = Number(camp.rate_per_unit ?? camp.ratePerUnit ?? CONFIG.PLANT_RATE_PER_CAN ?? 0);
           mappedOrders.push({
             id: campId,
             campaign: campTitle,
@@ -1148,7 +1155,7 @@ export function PlantDashboardScreen({ navigation }: any) {
             quantityNum: totalTarget,
             bottledNum: completedCount,
             status: isDone ? 'COMPLETED' : completedCount > 0 ? 'BOTTLING' : 'PENDING',
-            revenue: totalTarget * 10.00,
+            revenue: totalTarget * (Number.isFinite(activeCampRate) ? activeCampRate : 0),
             plant_id: camp.plant_id ? String(camp.plant_id) : undefined,
             startDate: camp.startDate || camp.start_date || camp.createdAt || camp.created_at || camp.delivery_date || camp.updated_at,
           });
@@ -1206,7 +1213,8 @@ export function PlantDashboardScreen({ navigation }: any) {
         totalBottlesProd += o.quantityNum;
         totalBottled += o.bottledNum;
       }
-      const commission = totalBottled * 10.00;
+      const ratePerCan = CONFIG.PLANT_RATE_PER_CAN ?? 0;
+      const commission = totalBottled * ratePerCan;
 
       setActiveJobsCount(activeJobs);
       setInProductionCans(totalBottlesProd);
@@ -1247,7 +1255,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           ? d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
           : todayDateStr;
         const formattedTime = formatDynamicScanTime(rawDate);
-        const loc = s.location_name || s.locationTitle || s.location || (s.plant_name || currentUser?.companyName || 'Kilpauk Bottling Facility');
+        const loc = s.location_name || s.locationTitle || s.location || s.plant_name || currentUser?.companyName || '';
 
         const sCampId = String(s.campaign_id || s.campaignId || s.campaign || '').trim();
         const matchedCamp = (sCampId && campaignMap.get(sCampId)) || 
@@ -1268,13 +1276,14 @@ export function PlantDashboardScreen({ navigation }: any) {
         const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
                             (s.latitude && s.longitude && !isNaN(Number(s.latitude)) && !isNaN(Number(s.longitude)));
 
+        const scanRate = Number(s.rate_per_unit ?? s.ratePerUnit ?? CONFIG.PLANT_RATE_PER_CAN ?? 0);
         return {
           id: String(s.qr_id || s.qr_code || s.can_id || s.id || `CAN_${idx + 1}`),
           campaignId: sCampId || matchedCamp?.id || (mappedOrders[0]?.id ? String(mappedOrders[0].id) : ''),
           campaignTitle: sCampTitle,
           brandName: sBrand,
           bottlesCount: 1,
-          commission: 10.00,
+          commission: Number.isFinite(scanRate) ? scanRate : 0,
           deliveryDate: formattedDate,
           deliveryTime: formattedTime,
           locationTitle: loc,
@@ -1310,12 +1319,19 @@ export function PlantDashboardScreen({ navigation }: any) {
     }
   }, [currentUser?.fullName, currentUser?._id]);
 
+  const [plantRate, setPlantRate] = useState<number | null>(CONFIG.PLANT_RATE_PER_CAN);
+
+  useEffect(() => {
+    return subscribeConfigChanges((cfg) => {
+      setPlantRate(cfg.PLANT_RATE_PER_CAN);
+    });
+  }, []);
+
   useEffect(() => {
     loadProductionData();
-    const interval = setInterval(() => {
-      loadProductionData(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    return subscribeRealtime(['scans', 'campaigns', 'orders', 'production', 'settlements', 'pricing'], () => {
+      loadProductionData(true);
+    });
   }, [loadProductionData]);
 
   // ── Live Interactive Rate Booster (+100, +500, +5k) — Instant 0ms Optimistic UI ──
@@ -1324,7 +1340,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
     let targetCampTitle = 'Commercial Hydration Batch';
     let targetBrand = 'Production Partner';
-    let targetLoc = DEFAULT_PLANT_LOCATION;
+    let targetLoc = currentUser?.city || '';
 
     // 1. Instant 0ms Optimistic Update (Swiggy / Zomato instant feedback)
     setOrders((prev) =>
@@ -1345,8 +1361,9 @@ export function PlantDashboardScreen({ navigation }: any) {
       })
     );
 
+    const activeRate = CONFIG.PLANT_RATE_PER_CAN ?? 0;
     setBottledDispatchedCans((prev) => prev + boostVal);
-    setBottlingCommissionTotal((prev) => prev + boostVal * 10.00);
+    setBottlingCommissionTotal((prev) => prev + boostVal * activeRate);
 
     // 2. Optimistically update Settlement records dynamically!
     const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -1360,7 +1377,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         updated[existingIdx] = {
           ...cur,
           bottlesCount: cur.bottlesCount + boostVal,
-          commission: cur.commission + boostVal * 10.00,
+          commission: cur.commission + boostVal * activeRate,
         };
         return updated;
       } else {
@@ -1369,12 +1386,12 @@ export function PlantDashboardScreen({ navigation }: any) {
           campaignTitle: targetCampTitle,
           brandName: targetBrand,
           bottlesCount: boostVal,
-          commission: boostVal * 10.00,
+          commission: boostVal * activeRate,
           deliveryDate: todayStr,
           deliveryTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          locationTitle: `${targetLoc} Bottling Facility`,
+          locationTitle: targetLoc ? `${targetLoc} Bottling Facility` : 'Bottling Facility',
           gpsCoords: 'GPS coordinates not recorded',
-          ipAddress: '127.0.0.1 (Local Node)',
+          ipAddress: 'Not recorded',
           settlementStatus: 'SETTLED',
         };
         return [newRecord, ...prev];
@@ -1460,7 +1477,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           campaign_id: activeCamp?.id || undefined,
           // No plant_id: the server takes the plant from the signed-in account.
           plant_name: (activeCamp as any)?.plant_name || plantProfileName || currentUser?.fullName || 'Water Plant Facility',
-          location_name: activeCamp?.location || DEFAULT_PLANT_LOCATION,
+          location_name: activeCamp?.location || currentUser?.city || undefined,
           latitude: snapshotLoc.latitude,
           longitude: snapshotLoc.longitude,
           accuracy: snapshotLoc.accuracy,
@@ -1553,9 +1570,10 @@ export function PlantDashboardScreen({ navigation }: any) {
           'Production Scan';
         const updatedCount = Number(serverRes?.data?.current_count || (bottledDispatchedCans + 1));
 
+        const activeRate = CONFIG.PLANT_RATE_PER_CAN ?? 0;
         setScannerCount((c) => c + 1);
         setBottledDispatchedCans((prev) => prev + 1);
-        setBottlingCommissionTotal((prev) => prev + 10.00);
+        setBottlingCommissionTotal((prev) => prev + activeRate);
 
         if (activeCamp || resCampaignId) {
           setOrders((prev) =>
@@ -1578,6 +1596,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         // Add to plant production ledger with dynamic 'Just now' time
         const todayDateStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        const scanLoc = activeCamp?.location || currentUser?.city || '';
         const newLedgerItem: SettlementRecord = {
           // Same key as the server's day log (qr_id), so the row is not listed twice.
           id: logKey,
@@ -1585,12 +1604,12 @@ export function PlantDashboardScreen({ navigation }: any) {
           campaignTitle: resCampaignTitle,
           brandName: activeCamp?.brand || 'Offfline Verified',
           bottlesCount: 1,
-          commission: 10.00,
+          commission: activeRate,
           deliveryDate: todayDateStr,
           deliveryTime: 'Just now',
-          locationTitle: `${activeCamp?.location || DEFAULT_PLANT_LOCATION} Bottling Facility`,
+          locationTitle: scanLoc ? `${scanLoc} Bottling Facility` : 'Bottling Facility',
           gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
-          ipAddress: '127.0.0.1 (Local Node)',
+          ipAddress: 'Not recorded',
           settlementStatus: 'SETTLED',
         };
         setLedgerRecords((prev) => [newLedgerItem, ...prev.filter((p) => p.id !== logKey)]);
@@ -1639,8 +1658,10 @@ export function PlantDashboardScreen({ navigation }: any) {
   // ── Handle Save Profile to Production ──
   const handleSaveProfile = async () => {
     try {
-      const cleanCapacityNumber = parseInt(plantCapacity.replace(/[^0-9]/g, ''), 10) || 50000;
-      const formattedCapacityStr = `${cleanCapacityNumber.toLocaleString('en-IN')} cans/day`;
+      const cleanCapacityNumber = parseInt(plantCapacity.replace(/[^0-9]/g, ''), 10);
+      const formattedCapacityStr = Number.isFinite(cleanCapacityNumber) && cleanCapacityNumber > 0
+        ? `${cleanCapacityNumber.toLocaleString('en-IN')} cans/day`
+        : '';
 
       await Promise.all([
         plantApi.updateProfile({
@@ -1649,12 +1670,16 @@ export function PlantDashboardScreen({ navigation }: any) {
           address: plantAddress,
           capacity: formattedCapacityStr,
         }).catch(() => null),
-        plantApi.saveCapacity({
-          min_capacity: 500,
-          max_capacity: cleanCapacityNumber,
-          has_inhouse_printer: false,
-          city: 'Chennai',
-        }).catch(() => null),
+        ...(Number.isFinite(cleanCapacityNumber) && cleanCapacityNumber > 0
+          ? [
+              plantApi.saveCapacity({
+                min_capacity: currentUser?.plant_profile?.min_capacity ?? 0,
+                max_capacity: cleanCapacityNumber,
+                has_inhouse_printer: false,
+                city: currentUser?.city || undefined,
+              }).catch(() => null),
+            ]
+          : []),
         authApi.updateProfile({
           fullName: plantProfileName,
           address: plantAddress,
@@ -2026,7 +2051,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <Building2 size={14} color="#059669" strokeWidth={2} />
                     <TextInput
                       style={[styles.modalTextInput, styles.lockedInputText]}
-                      value={plantProfileName || currentUser?.fullName || currentUser?.companyName || 'AquaPure Chennai Bottling'}
+                      value={plantProfileName || currentUser?.fullName || currentUser?.companyName || ''}
                       editable={false}
                       placeholder="Enter plant name"
                       placeholderTextColor="#94A3B8"
@@ -2048,9 +2073,9 @@ export function PlantDashboardScreen({ navigation }: any) {
                       <ShieldCheck size={14} color="#059669" strokeWidth={2} />
                       <TextInput
                         style={[styles.modalTextInput, styles.monoInputText, styles.lockedInputText]}
-                        value={plantIsiNumber || 'CM/L-8291024'}
+                        value={plantIsiNumber}
                         editable={false}
-                        placeholder="CM/L-8291024"
+                        placeholder="Not provided"
                         placeholderTextColor="#94A3B8"
                       />
                     </View>
@@ -2076,7 +2101,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                           }
                         }}
                         keyboardType="number-pad"
-                        placeholder="50,000"
+                        placeholder="Enter capacity"
                         placeholderTextColor="#94A3B8"
                       />
                       <View style={styles.capacitySuffixBadge}>
@@ -2099,9 +2124,9 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <MapPin size={14} color="#059669" strokeWidth={2} />
                     <TextInput
                       style={[styles.modalTextInput, styles.lockedInputText]}
-                      value={plantAddress || currentUser?.address || '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'}
+                      value={plantAddress || currentUser?.address || ''}
                       editable={false}
-                      placeholder="e.g. Facility Address, City"
+                      placeholder="Facility Address, City"
                       placeholderTextColor="#94A3B8"
                     />
                   </View>
@@ -2393,7 +2418,9 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <View style={styles.statementSpecRow}>
                       <Text style={styles.statementSpecKey}>Commission Rate</Text>
                       <Text style={[styles.statementSpecValueBold, { color: '#059669' }]}>
-                        ₹10.00 / can
+                        {CONFIG.PLANT_RATE_PER_CAN !== null
+                          ? `₹${CONFIG.PLANT_RATE_PER_CAN.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / can`
+                          : 'Recorded on settlement'}
                       </Text>
                     </View>
 
@@ -2512,7 +2539,11 @@ export function PlantDashboardScreen({ navigation }: any) {
                     </View>
                     <View style={styles.statementSpecRow}>
                       <Text style={styles.statementSpecKey}>Plant Scanning Rate</Text>
-                      <Text style={[styles.statementSpecValueBold, { color: '#059669' }]}>₹10.00 / Can</Text>
+                      <Text style={[styles.statementSpecValueBold, { color: '#059669' }]}>
+                        {CONFIG.PLANT_RATE_PER_CAN !== null
+                          ? `₹${CONFIG.PLANT_RATE_PER_CAN.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / Can`
+                          : 'Recorded on settlement'}
+                      </Text>
                     </View>
                     <View style={styles.statementSpecRow}>
                       <Text style={styles.statementSpecKey}>Gross Production Value</Text>

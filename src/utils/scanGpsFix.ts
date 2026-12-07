@@ -6,6 +6,8 @@
  * a fresh GPS lock is taken. A fix is never invented and never reused once it is stale.
  */
 
+import { CONFIG } from '../constants/config';
+
 export interface ScanFix {
   latitude: number;
   longitude: number;
@@ -15,10 +17,10 @@ export interface ScanFix {
   timestamp: number;
 }
 
-/** A cached fix older than this no longer proves where the device is; a fresh lock is taken. */
-export const SCAN_FIX_MAX_AGE_MS = 60000;
-/** Same limit the server enforces (GPS_INSUFFICIENT_ACCURACY). */
-export const SCAN_FIX_MAX_ACCURACY_M = 200;
+export const getScanFixMaxAgeMs = () => CONFIG.SCAN_FIX_MAX_AGE_MS;
+export const getScanFixMaxAccuracyM = () => CONFIG.SCAN_FIX_MAX_ACCURACY_M;
+export const SCAN_FIX_MAX_AGE_MS = CONFIG.SCAN_FIX_MAX_AGE_MS;
+export const SCAN_FIX_MAX_ACCURACY_M = CONFIG.SCAN_FIX_MAX_ACCURACY_M;
 
 /** True for a real device fix usable for a scan right now. */
 export function isUsableScanFix(fix: ScanFix | null | undefined, now: number = Date.now()): fix is ScanFix {
@@ -31,8 +33,8 @@ export function isUsableScanFix(fix: ScanFix | null | undefined, now: number = D
       !(fix.latitude === 0 && fix.longitude === 0) &&
       Number.isFinite(fix.accuracy) &&
       fix.accuracy > 0 &&
-      fix.accuracy <= SCAN_FIX_MAX_ACCURACY_M &&
+      fix.accuracy <= CONFIG.SCAN_FIX_MAX_ACCURACY_M &&
       Number.isFinite(fix.timestamp) &&
-      now - fix.timestamp <= SCAN_FIX_MAX_AGE_MS
+      now - fix.timestamp <= CONFIG.SCAN_FIX_MAX_AGE_MS
   );
 }

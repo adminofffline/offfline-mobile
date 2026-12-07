@@ -20,9 +20,9 @@ import {
   Layers,
   FileText,
 } from 'lucide-react-native';
+import { Alert } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { plantApi } from '../../api/plant';
-import apiCache from '../../api/cache';
 import { PlantDailyOutputEntry } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { Header } from '../../components/Header';
@@ -71,15 +71,13 @@ export const PlantOutputScreen: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [entries.length]);
+  }, []);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
   const handleAddEntry = async () => {
-    if (!formCansFilled || !formStickersApplied) return;
-
     const cansFilled = parseInt(formCansFilled, 10);
     const stickersApplied = parseInt(formStickersApplied, 10);
     if (!Number.isFinite(cansFilled) || cansFilled < 0 || !Number.isFinite(stickersApplied) || stickersApplied < 0) {
@@ -90,27 +88,27 @@ export const PlantOutputScreen: React.FC = () => {
     setIsSaving(true);
     setSaveError(null);
     try {
-      await plantApi.saveOutput({
+      const res = await plantApi.saveOutput({
         date: formDate,
         cans_filled: cansFilled,
         stickers_applied: stickersApplied,
         batch_notes: formNotes || null,
       });
 
-      const newLog: PlantDailyOutputEntry = {
-        id: `log_${Date.now()}`,
+      const savedEntry: PlantDailyOutputEntry = res?.data?.entry || {
+        id: res?.data?.id || `log_${Date.now()}`,
         date: formDate,
         cans_filled: cansFilled,
         stickers_applied: stickersApplied,
         batch_notes: formNotes || null,
-        status: 'VERIFIED',
+        status: res?.data?.status || 'VERIFIED',
       };
 
       try {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
       } catch (e) {}
 
-      setEntries((prev) => [newLog, ...prev]);
+      setEntries((prev) => [savedEntry, ...prev]);
       setFormCansFilled('');
       setFormStickersApplied('');
       setFormNotes('');

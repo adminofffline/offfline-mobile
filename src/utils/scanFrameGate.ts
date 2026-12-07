@@ -8,12 +8,12 @@
  * either form shares one cooldown. Manual entry does not go through the gate.
  */
 
-export const FRAME_COOLDOWN_MS = 2500;
-/**
- * Different cans that may be verified at the same time. The camera no longer waits for one
- * server reply before reading the next can; it waits only when this many are already running.
- */
-export const MAX_CONCURRENT_SCANS = 3;
+import { CONFIG } from '../constants/config';
+
+export const getFrameCooldownMs = () => CONFIG.FRAME_COOLDOWN_MS;
+export const getMaxConcurrentScans = () => CONFIG.MAX_CONCURRENT_SCANS;
+export const FRAME_COOLDOWN_MS = CONFIG.FRAME_COOLDOWN_MS;
+export const MAX_CONCURRENT_SCANS = CONFIG.MAX_CONCURRENT_SCANS;
 
 export interface ScanFrameGate {
   /** True when a camera frame for this code may start a scan now. */
@@ -29,20 +29,22 @@ export interface ScanFrameGate {
   reset(): void;
 }
 
-export function createScanFrameGate(cooldownMs: number = FRAME_COOLDOWN_MS): ScanFrameGate {
+export function createScanFrameGate(cooldownMs?: number): ScanFrameGate {
   const lastTriggered = new Map<string, number>();
   const inFlight = new Set<string>();
   let active = 0;
   const clean = (keys: string[]) => keys.filter((k) => typeof k === 'string' && k.length > 0);
+  const getCooldown = () => cooldownMs ?? CONFIG.FRAME_COOLDOWN_MS;
 
   return {
     canProcess(keys, now = Date.now()) {
       const ks = clean(keys);
       if (ks.some((k) => inFlight.has(k))) return false;
       const last = Math.max(0, ...ks.map((k) => lastTriggered.get(k) || 0));
-      return now - last >= cooldownMs;
+      return now - last >= getCooldown();
     },
     begin(keys, now = Date.now()) {
+      const currentCooldown = getCooldown();
       for (const k of clean(keys)) {
         lastTriggered.set(k, now);
         inFlight.add(k);
@@ -50,7 +52,7 @@ export function createScanFrameGate(cooldownMs: number = FRAME_COOLDOWN_MS): Sca
       active += 1;
       if (lastTriggered.size > 200) {
         lastTriggered.forEach((t, k) => {
-          if (now - t > Math.max(15000, cooldownMs)) lastTriggered.delete(k);
+          if (now - t > Math.max(15000, currentCooldown)) lastTriggered.delete(k);
         });
       }
     },

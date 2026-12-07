@@ -3,10 +3,15 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const TOKEN_SERVICE = 'in.offfline.app.auth';
 const REFRESH_TOKEN_SERVICE = 'in.offfline.app.refresh';
-const USER_KEY = 'offfline_user_data';
-const ROLE_KEY = 'offfline_user_role';
+const LEGACY_KEYS = [
+  'offfline_user_data',
+  'offfline_user_role',
+  'offfline_auth_token_fallback',
+  'offfline_refresh_token_fallback',
+  'offfline_runtime_config',
+];
 
-// High-speed in-memory cache to eliminate 50-300ms hardware Keychain IPC latency on every network request
+// High-speed in-memory cache for active session credentials & transient profile state.
 let _inMemoryToken: string | null = null;
 let _inMemoryRefreshToken: string | null = null;
 let _inMemoryUser: any | null = null;
@@ -30,20 +35,14 @@ export const SecureStorage = {
   async init(): Promise<void> {
     if (_isInitialized) return;
     try {
-      const [token, refreshToken, userStr, roleStr] = await Promise.all([
+      // Remove any legacy persisted business/user data from unencrypted AsyncStorage.
+      await AsyncStorage.multiRemove(LEGACY_KEYS).catch(() => {});
+      const [token, refreshToken] = await Promise.all([
         this.getToken(),
         this.getRefreshToken(),
-        AsyncStorage.getItem(USER_KEY).catch(() => null),
-        AsyncStorage.getItem(ROLE_KEY).catch(() => null),
       ]);
       _inMemoryToken = token;
       _inMemoryRefreshToken = refreshToken;
-      if (userStr) {
-        try {
-          _inMemoryUser = JSON.parse(userStr);
-        } catch {}
-      }
-      _inMemoryRole = roleStr;
       _isInitialized = true;
     } catch {
       _isInitialized = true;
@@ -52,11 +51,7 @@ export const SecureStorage = {
 
   async setToken(token: string): Promise<void> {
     _inMemoryToken = token;
-    try {
-      await Keychain.setGenericPassword('auth_token', token, { service: TOKEN_SERVICE });
-    } catch (e) {
-      await AsyncStorage.setItem('offfline_auth_token_fallback', token);
-    }
+    await Keychain.setGenericPassword('auth_token', token, { service: TOKEN_SERVICE });
   },
 
   async getToken(): Promise<string | null> {
@@ -67,23 +62,15 @@ export const SecureStorage = {
         _inMemoryToken = credentials.password;
         return credentials.password;
       }
-      const fallback = await AsyncStorage.getItem('offfline_auth_token_fallback');
-      _inMemoryToken = fallback;
-      return fallback;
-    } catch (e) {
-      const fallback = await AsyncStorage.getItem('offfline_auth_token_fallback');
-      _inMemoryToken = fallback;
-      return fallback;
+      return null;
+    } catch {
+      return null;
     }
   },
 
   async setRefreshToken(refreshToken: string): Promise<void> {
     _inMemoryRefreshToken = refreshToken;
-    try {
-      await Keychain.setGenericPassword('refresh_token', refreshToken, { service: REFRESH_TOKEN_SERVICE });
-    } catch (e) {
-      await AsyncStorage.setItem('offfline_refresh_token_fallback', refreshToken);
-    }
+    await Keychain.setGenericPassword('refresh_token', refreshToken, { service: REFRESH_TOKEN_SERVICE });
   },
 
   async getRefreshToken(): Promise<string | null> {
@@ -94,39 +81,19 @@ export const SecureStorage = {
         _inMemoryRefreshToken = credentials.password;
         return credentials.password;
       }
-      const fallback = await AsyncStorage.getItem('offfline_refresh_token_fallback');
-      _inMemoryRefreshToken = fallback;
-      return fallback;
-    } catch (e) {
-      const fallback = await AsyncStorage.getItem('offfline_refresh_token_fallback');
-      _inMemoryRefreshToken = fallback;
-      return fallback;
+      return null;
+    } catch {
+      return null;
     }
   },
 
   async setUser(user: any): Promise<void> {
     _inMemoryUser = user;
     if (user?.role) _inMemoryRole = user.role;
-    try {
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-      if (user?.role) {
-        await AsyncStorage.setItem(ROLE_KEY, user.role);
-      }
-    } catch (e) {}
   },
 
   async getUser(): Promise<any | null> {
-    if (_inMemoryUser) return _inMemoryUser;
-    try {
-      const data = await AsyncStorage.getItem(USER_KEY);
-      if (data) {
-        _inMemoryUser = JSON.parse(data);
-        return _inMemoryUser;
-      }
-      return null;
-    } catch (e) {
-      return null;
-    }
+    return _inMemoryUser;
   },
 
   async clearSession(): Promise<void> {
@@ -137,13 +104,8 @@ export const SecureStorage = {
     try {
       await Keychain.resetGenericPassword({ service: TOKEN_SERVICE }).catch(() => {});
       await Keychain.resetGenericPassword({ service: REFRESH_TOKEN_SERVICE }).catch(() => {});
-      await AsyncStorage.multiRemove([
-        USER_KEY,
-        ROLE_KEY,
-        'offfline_auth_token_fallback',
-        'offfline_refresh_token_fallback',
-      ]);
-    } catch (e) {}
+      await AsyncStorage.multiRemove(LEGACY_KEYS).catch(() => {});
+    } catch {}
   },
 };
 

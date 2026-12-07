@@ -10,7 +10,6 @@ import {
 import { Bell, ArrowLeft, CheckCheck, MapPin } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { notificationsApi } from '../../api/notifications';
-import apiCache from '../../api/cache';
 import { InAppNotification } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { formatDateShort } from '../../utils/formatters';

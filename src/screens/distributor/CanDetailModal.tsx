@@ -116,7 +116,7 @@ export const CanDetailModal: React.FC<CanDetailModalProps> = ({
                 <View style={styles.gridCol}>
                   <Text style={styles.gridLabel}>Commission Earned</Text>
                   <Text style={[styles.gridValue, { color: COLORS.successText }]}>
-                    +₹{Number(scan.payout_amount || 0.50).toFixed(2)} / Can
+                    {typeof scan.payout_amount === 'number' ? `+₹${scan.payout_amount.toFixed(2)} / Can` : '—'}
                   </Text>
                 </View>
                 <View style={styles.gridCol}>

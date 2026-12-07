@@ -1,3 +1,5 @@
+import { CONFIG } from '../constants/config';
+
 /**
  * Email must look like name@domain.tld — e.g. ravi@gmail.com, sales@xyz.in, a.b@mail.company.co.in.
  * - name: letters, digits and . _ % + - (no leading/trailing/double dots)
@@ -48,3 +50,12 @@ export function emailError(raw: string): string | null {
 }
 
 export const isValidEmail = (raw: string) => emailError(raw) === null;
+
+export function passwordError(raw: string): string | null {
+  if (!raw) return 'Enter a password.';
+  const minLength = CONFIG.VALIDATION_RULES?.minPasswordLength;
+  if (typeof minLength === 'number' && minLength > 0 && raw.length < minLength) {
+    return `Password must be at least ${minLength} characters.`;
+  }
+  return null;
+}

@@ -1,4 +1,6 @@
-export const DISTRIBUTOR_RATE_PER_CAN = 10;
+import { CONFIG } from '../../constants/config';
+
+export const getDistributorRatePerCan = (): number | null => CONFIG.DISTRIBUTOR_RATE_PER_CAN;
 
 export interface DistributorSettlement {
   id: string;

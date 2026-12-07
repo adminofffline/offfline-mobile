@@ -145,9 +145,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
 
   const formattedPayout = data.payoutAmount !== undefined
     ? `+₹${data.payoutAmount.toFixed(2)}`
-    : isPlant
-    ? '+₹0.50'
-    : '+₹1.00';
+    : null;
 
   const progressPercent = data.allocatedQuantity && data.allocatedQuantity > 0 && data.currentCount
     ? Math.min(100, Math.round((data.currentCount / data.allocatedQuantity) * 100))
@@ -305,7 +303,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
             )}
 
             {/* Payout & Earnings Hero Banner */}
-            {isSuccess && (
+            {isSuccess && formattedPayout && (
               <View style={styles.payoutCard}>
                 <View style={styles.payoutLeft}>
                   <View style={styles.payoutIconCircle}>
@@ -352,9 +350,9 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
                   <View style={styles.gridInfo}>
                     <Text style={styles.gridLabel}>OPERATIONAL LOCATION</Text>
                     <Text style={styles.gridValue} numberOfLines={1}>
-                      {data.locationName || 'Chennai Metro Hub'}
-                      {data.plantName ? ` • ${data.plantName}` : ''}
-                      {data.distributorName ? ` • ${data.distributorName}` : ''}
+                      {data.locationName || ''}
+                      {data.plantName ? `${data.locationName ? ' • ' : ''}${data.plantName}` : ''}
+                      {data.distributorName ? `${data.locationName || data.plantName ? ' • ' : ''}${data.distributorName}` : ''}
                     </Text>
                   </View>
                 </View>

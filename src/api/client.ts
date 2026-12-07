@@ -22,10 +22,14 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
 // Request Interceptor: Attach Bearer token synchronously from memory cache (0.00ms)
 api.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
+    if (CONFIG.API_BASE_URL) {
+      config.baseURL = CONFIG.API_BASE_URL;
+    }
+    if (!config.timeout && CONFIG.REQUEST_TIMEOUT_MS) {
+      config.timeout = CONFIG.REQUEST_TIMEOUT_MS;
+    }
     try {
       const token = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
-      // No token → no Authorization header. A shared "dev bypass" token used to be
-      // sent here, which on a dev server signed the phone in as an arbitrary plant.
       if (token) config.headers.Authorization = `Bearer ${token}`;
     } catch (e) {}
     try {
@@ -38,90 +42,83 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response Interceptor: Catch 401 and attempt automatic token renewal
-let isRefreshing = false;
-let failedQueue: Array<{
-  resolve: (value?: any) => void;
-  reject: (reason?: any) => void;
-}> = [];
+const publicAuthRoutes = new Set([
+  '/auth/login', '/auth/register', '/auth/send-otp', '/auth/verify-otp',
+  '/auth/forgot-password', '/auth/reset-password', '/auth/refresh-token', '/auth/logout',
+]);
 
-const processQueue = (error: any, token: string | null = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
+let refreshInFlight: { accessToken: string; promise: Promise<string | null> } | null = null;
+let lastRotation: { from: string; to: string } | null = null;
+
+async function renewAccessToken(accessToken: string): Promise<string | null> {
+  const refreshToken = await SecureStorage.getRefreshToken();
+  if (SecureStorage.getCachedToken() !== accessToken) return null;
+
+  if (refreshToken) {
+    try {
+      const { data } = await axios.post(
+        `${CONFIG.API_BASE_URL}/auth/refresh-token`,
+        { refresh_token: refreshToken },
+        { timeout: CONFIG.REQUEST_TIMEOUT_MS, headers: await deviceHeaders().catch(() => ({})) },
+      );
+      if (SecureStorage.getCachedToken() !== accessToken) return null;
+      const nextToken = data?.token;
+      const nextRefresh = data?.refresh_token || data?.refreshToken;
+      if (!nextToken || !nextRefresh) throw new Error('Invalid session refresh response.');
+      await Promise.all([
+        SecureStorage.setToken(nextToken),
+        SecureStorage.setRefreshToken(nextRefresh),
+      ]);
+      lastRotation = { from: accessToken, to: nextToken };
+      return nextToken;
+    } catch (err) {
+      const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (!status || ![400, 401, 403].includes(status)) throw err;
     }
-  });
-  failedQueue = [];
-};
+  }
+
+  if (SecureStorage.getCachedToken() === accessToken) {
+    await SecureStorage.clearSession();
+    onUnauthorizedCallback?.();
+  }
+  return null;
+}
 
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as any;
-
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
-      if (originalRequest.url?.includes('/auth/login') || originalRequest.url?.includes('/auth/demo-login')) {
-        return Promise.reject(error);
-      }
-
-      if (isRefreshing) {
-        return new Promise((resolve, reject) => {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`;
-            return api(originalRequest);
-          })
-          .catch((err) => Promise.reject(err));
-      }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      const refreshToken = await SecureStorage.getRefreshToken();
-      if (!refreshToken) {
-        isRefreshing = false;
-        await SecureStorage.clearSession();
-        if (onUnauthorizedCallback) onUnauthorizedCallback();
-        return Promise.reject(error);
-      }
-
-      try {
-        const refreshResponse = await axios.post(
-          `${CONFIG.API_BASE_URL}/auth/refresh-token`,
-          { refresh_token: refreshToken },
-          { headers: await deviceHeaders().catch(() => ({})) }
-        );
-
-        const newToken = refreshResponse.data?.token;
-        if (newToken) {
-          await SecureStorage.setToken(newToken);
-          if (refreshResponse.data?.refresh_token) {
-            await SecureStorage.setRefreshToken(refreshResponse.data.refresh_token);
-          }
-          api.defaults.headers.common.Authorization = `Bearer ${newToken}`;
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
-          processQueue(null, newToken);
-          return api(originalRequest);
-        } else {
-          throw new Error('No token returned from refresh');
-        }
-      } catch (refreshErr) {
-        processQueue(refreshErr, null);
-        await SecureStorage.clearSession();
-        if (onUnauthorizedCallback) onUnauthorizedCallback();
-        return Promise.reject(refreshErr);
-      } finally {
-        isRefreshing = false;
-      }
-    }
-
+    const request = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
     (error as AxiosError & { normalizedError?: ReturnType<typeof normalizeApiError> }).normalizedError =
       normalizeApiError(error);
-    return Promise.reject(error);
-  }
+
+    if (error.response?.status !== 401 || !request || request._retry || publicAuthRoutes.has(request.url || '')) {
+      return Promise.reject(error);
+    }
+
+    const accessToken = String(request.headers.Authorization || '').replace(/^Bearer /, '');
+    const currentToken = SecureStorage.getCachedToken();
+    if (!accessToken) return Promise.reject(error);
+
+    request._retry = true;
+    if (accessToken !== currentToken) {
+      if (lastRotation?.from !== accessToken || lastRotation.to !== currentToken) return Promise.reject(error);
+      request.headers.Authorization = `Bearer ${currentToken}`;
+      return api(request);
+    }
+    if (refreshInFlight?.accessToken !== accessToken) {
+      const renewal = {
+        accessToken,
+        promise: renewAccessToken(accessToken).finally(() => {
+          if (refreshInFlight === renewal) refreshInFlight = null;
+        }),
+      };
+      refreshInFlight = renewal;
+    }
+    const token = await refreshInFlight.promise;
+    if (!token || SecureStorage.getCachedToken() !== token) return Promise.reject(error);
+    request.headers.Authorization = `Bearer ${token}`;
+    return api(request);
+  },
 );
 
 export default api;

@@ -5,7 +5,8 @@ import { COLORS, SPACING, RADIUS } from '../../constants/theme';
 import { authApi } from '../../api/auth';
 import { useAuth } from '../../context/AuthContext';
 import { lookupLocality } from '../../api/pincode';
-import { emailError } from '../../utils/validation';
+import { CONFIG } from '../../constants/config';
+import { emailError, passwordError } from '../../utils/validation';
 import { AreaAutocompleteInput } from '../../components/AreaAutocompleteInput';
 import { PasswordInput } from '../../components/PasswordInput';
 import { normalizeApiError } from '../../utils/apiError';
@@ -55,7 +56,8 @@ export function PlantRegisterScreen({ navigation }: any) {
     if (!/^\d{6}$/.test(form.pincode)) return setError('Please enter a valid 6-digit pincode');
     const emailProblem = emailError(form.email);
     if (emailProblem) return setError(emailProblem);
-    if (form.password.length < 6) return setError('Password must be at least 6 characters');
+    const pwdProblem = passwordError(form.password);
+    if (pwdProblem) return setError(pwdProblem);
     if (form.password !== form.confirmPwd) return setError('Passwords do not match');
 
     setLoading(true);
@@ -68,7 +70,7 @@ export function PlantRegisterScreen({ navigation }: any) {
         plantName: form.plantName.trim(),
         pincode: form.pincode,
         area: form.area.trim(),
-        address: `${form.area.trim()}, Chennai - ${form.pincode}`,
+        address: `${form.area.trim()} - ${form.pincode}`,
         email,
         password: form.password,
       } as any);
@@ -135,7 +137,11 @@ export function PlantRegisterScreen({ navigation }: any) {
         <Field label="Business Email / Email" placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} value={form.email} onChangeText={v => setVal('email', v)} />
         <View style={styles.field}>
           <Text style={styles.label}>Account Password</Text>
-          <PasswordInput placeholder="Minimum 6 characters" value={form.password} onChangeText={v => setVal('password', v)} />
+          <PasswordInput
+            placeholder={CONFIG.VALIDATION_RULES?.minPasswordLength ? `Minimum ${CONFIG.VALIDATION_RULES.minPasswordLength} characters` : 'Enter password'}
+            value={form.password}
+            onChangeText={v => setVal('password', v)}
+          />
         </View>
         <View style={styles.field}>
           <Text style={styles.label}>Confirm Password</Text>
