@@ -90,10 +90,10 @@ export const PlantBatchesScreen: React.FC = () => {
     setCapacityError(null);
     try {
       await plantApi.saveCapacity({
-        min_capacity: parseInt(minCapacity, 10) || 500,
-        max_capacity: parseInt(maxCapacity, 10) || 50000,
+        min_capacity: parseInt(minCapacity, 10) || 0,
+        max_capacity: parseInt(maxCapacity, 10) || 0,
         has_inhouse_printer: hasInhousePrinter,
-        city: 'Chennai',
+        city: user?.city || '',
       });
       try {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });

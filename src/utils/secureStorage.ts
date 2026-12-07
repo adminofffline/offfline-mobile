@@ -30,20 +30,14 @@ export const SecureStorage = {
   async init(): Promise<void> {
     if (_isInitialized) return;
     try {
-      const [token, refreshToken, userStr, roleStr] = await Promise.all([
+      const [token, refreshToken] = await Promise.all([
         this.getToken(),
         this.getRefreshToken(),
-        AsyncStorage.getItem(USER_KEY).catch(() => null),
-        AsyncStorage.getItem(ROLE_KEY).catch(() => null),
       ]);
       _inMemoryToken = token;
       _inMemoryRefreshToken = refreshToken;
-      if (userStr) {
-        try {
-          _inMemoryUser = JSON.parse(userStr);
-        } catch {}
-      }
-      _inMemoryRole = roleStr;
+      // Clear any legacy persisted user/role entries from AsyncStorage
+      AsyncStorage.multiRemove([USER_KEY, ROLE_KEY]).catch(() => {});
       _isInitialized = true;
     } catch {
       _isInitialized = true;
@@ -107,26 +101,10 @@ export const SecureStorage = {
   async setUser(user: any): Promise<void> {
     _inMemoryUser = user;
     if (user?.role) _inMemoryRole = user.role;
-    try {
-      await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
-      if (user?.role) {
-        await AsyncStorage.setItem(ROLE_KEY, user.role);
-      }
-    } catch (e) {}
   },
 
   async getUser(): Promise<any | null> {
-    if (_inMemoryUser) return _inMemoryUser;
-    try {
-      const data = await AsyncStorage.getItem(USER_KEY);
-      if (data) {
-        _inMemoryUser = JSON.parse(data);
-        return _inMemoryUser;
-      }
-      return null;
-    } catch (e) {
-      return null;
-    }
+    return _inMemoryUser;
   },
 
   async clearSession(): Promise<void> {

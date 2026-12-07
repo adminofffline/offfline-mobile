@@ -75,11 +75,12 @@ import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/co
 import { TabErrorBoundary } from '../../components/common/TabErrorBoundary';
 import { InlineError, MetricState } from '../../components/common/DataStates';
 import { normalizeApiError } from '../../utils/apiError';
+import { subscribeRealtimeEvents } from '../../services/realtimeClient';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
 const CIRCLE_SIZE = Math.min(64, Math.floor((width - 48) / 4));
-const DEFAULT_PLANT_LOCATION = 'Chennai';
+const DEFAULT_PLANT_LOCATION = '';
 const DASHBOARD_SIDE_INSET = 16;
 
 // ── Custom Pixel-Perfect SVG Icons (Apple Minimalist Redesign) ──
@@ -172,13 +173,13 @@ const formatCampaignTitle = (title: string) => {
 };
 
 const cleanLocationDisplay = (loc?: string): string => {
-  if (!loc) return 'Chennai';
+  if (!loc) return 'Location unavailable';
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
     .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
-    .trim() || 'Chennai';
+    .trim() || 'Location unavailable';
 };
 
 // ── Apple Shimmer Skeleton Block ──
@@ -932,17 +933,17 @@ export function PlantDashboardScreen({ navigation }: any) {
     (currentUser as any)?.plant_profile?.isi_licence_number ||
     (currentUser as any)?.isi_number ||
     (currentUser as any)?.isi ||
-    'CM/L-8291024'
+    ''
   );
   const [plantAddress, setPlantAddress] = useState(
     currentUser?.address ||
     (currentUser as any)?.plant_profile?.address ||
-    '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'
+    ''
   );
   const [plantCapacity, setPlantCapacity] = useState(() => {
-    const raw = currentUser?.dailyCapacity || (currentUser as any)?.plant_profile?.can_distribution_capacity || '50000';
+    const raw = currentUser?.dailyCapacity || (currentUser as any)?.plant_profile?.can_distribution_capacity || '';
     const digits = String(raw).replace(/[^0-9]/g, '');
-    return digits ? Number(digits).toLocaleString('en-IN') : '50,000';
+    return digits ? Number(digits).toLocaleString('en-IN') : '';
   });
 
   // Password Form States
@@ -1100,17 +1101,17 @@ export function PlantDashboardScreen({ navigation }: any) {
           id: reqId,
           campaign: reqTitle,
           brand: reqBrand,
-          location: String(req.location_name || req.target_location || req.location_filter?.city || 'Chennai'),
+          location: String(req.location_name || req.target_location || req.location_filter?.city || ''),
           quantityNum: totalTarget,
           bottledNum: completedCount,
           status: isDone ? 'COMPLETED' : completedCount > 0 ? 'BOTTLING' : 'PENDING',
-          revenue: totalTarget * 10.00,
+          revenue: Number(req.estimated_revenue ?? req.payout ?? 0),
           plant_id: req.plant_id ? String(req.plant_id) : undefined,
           startDate: rawDate ? String(rawDate) : undefined,
         });
       });
 
-      // 2. Map all live real campaigns from database (e.g. abcd, akssh, tessst, prakashraaji, muthu)
+      // 2. Map all live real campaigns from database
       auditCampaigns.forEach((camp: any) => {
         const campId = String(camp.id || camp._id || `CMP_${Math.random()}`);
         const campTitle = String(camp.title || camp.name || camp.campaign_name || camp.campaignName || camp.campaign_title || camp.campaign || camp.tag || camp.id || '');
@@ -1124,13 +1125,13 @@ export function PlantDashboardScreen({ navigation }: any) {
         // listing it made scans go out under that campaign ("allocated to plant …").
         const scannedHere = (scanCountsByCampId.get(campId) || 0) > 0;
         if (scannedHere && !seenIds.has(campId) && !seenTitles.has(lowTitle) && campTitle) {
-          const totalTarget = Number(camp.target_sticker_count || camp.totalNum || 5000);
+          const totalTarget = Number(camp.target_sticker_count || camp.totalNum || 0);
           const matchingScanCount = Math.max(
             scanCountsByCampId.get(campId) || 0,
             scanCountsByTitle.get(lowTitle) || 0
           );
           const completedCount = Math.max(Number(camp.bottled_count || camp.plant_scanned_count || camp.bottledNum || 0), matchingScanCount);
-          const isDone = completedCount >= totalTarget || camp.status === 'COMPLETED' || camp.status === 'LIVE_COMPLETED';
+          const isDone = (totalTarget > 0 && completedCount >= totalTarget) || camp.status === 'COMPLETED' || camp.status === 'LIVE_COMPLETED';
 
           seenIds.add(campId);
           seenTitles.add(lowTitle);
@@ -1138,7 +1139,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           const resolvedLoc = camp.location_filter?.city || 
             (Array.isArray(camp.location_filter?.sub_locations) ? camp.location_filter.sub_locations.join(', ') : null) || 
             camp.target_location || 
-            (Array.isArray(camp.target_cities) ? camp.target_cities.join(', ') : 'Chennai');
+            (Array.isArray(camp.target_cities) ? camp.target_cities.join(', ') : '');
 
           mappedOrders.push({
             id: campId,
@@ -1312,10 +1313,20 @@ export function PlantDashboardScreen({ navigation }: any) {
 
   useEffect(() => {
     loadProductionData();
-    const interval = setInterval(() => {
-      loadProductionData(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    const unsubscribe = subscribeRealtimeEvents((eventName) => {
+      if (
+        eventName === 'qr:scanned' ||
+        eventName === 'workorder:updated' ||
+        eventName === 'production:updated' ||
+        eventName === 'settlement:updated' ||
+        eventName === 'campaign:updated' ||
+        eventName === 'pricing:updated' ||
+        eventName === 'app:foreground'
+      ) {
+        loadProductionData(true);
+      }
+    });
+    return unsubscribe;
   }, [loadProductionData]);
 
   // ── Live Interactive Rate Booster (+100, +500, +5k) — Instant 0ms Optimistic UI ──
@@ -1650,10 +1661,10 @@ export function PlantDashboardScreen({ navigation }: any) {
           capacity: formattedCapacityStr,
         }).catch(() => null),
         plantApi.saveCapacity({
-          min_capacity: 500,
+          min_capacity: 0,
           max_capacity: cleanCapacityNumber,
           has_inhouse_printer: false,
-          city: 'Chennai',
+          city: currentUser?.city || '',
         }).catch(() => null),
         authApi.updateProfile({
           fullName: plantProfileName,
@@ -2026,9 +2037,9 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <Building2 size={14} color="#059669" strokeWidth={2} />
                     <TextInput
                       style={[styles.modalTextInput, styles.lockedInputText]}
-                      value={plantProfileName || currentUser?.fullName || currentUser?.companyName || 'AquaPure Chennai Bottling'}
+                      value={plantProfileName || currentUser?.fullName || currentUser?.companyName || '—'}
                       editable={false}
-                      placeholder="Enter plant name"
+                      placeholder="Plant facility name"
                       placeholderTextColor="#94A3B8"
                     />
                   </View>
@@ -2048,9 +2059,9 @@ export function PlantDashboardScreen({ navigation }: any) {
                       <ShieldCheck size={14} color="#059669" strokeWidth={2} />
                       <TextInput
                         style={[styles.modalTextInput, styles.monoInputText, styles.lockedInputText]}
-                        value={plantIsiNumber || 'CM/L-8291024'}
+                        value={plantIsiNumber || '—'}
                         editable={false}
-                        placeholder="CM/L-8291024"
+                        placeholder="ISI Licence"
                         placeholderTextColor="#94A3B8"
                       />
                     </View>
@@ -2076,7 +2087,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                           }
                         }}
                         keyboardType="number-pad"
-                        placeholder="50,000"
+                        placeholder="Capacity"
                         placeholderTextColor="#94A3B8"
                       />
                       <View style={styles.capacitySuffixBadge}>
@@ -2099,7 +2110,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <MapPin size={14} color="#059669" strokeWidth={2} />
                     <TextInput
                       style={[styles.modalTextInput, styles.lockedInputText]}
-                      value={plantAddress || currentUser?.address || '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'}
+                      value={plantAddress || currentUser?.address || '—'}
                       editable={false}
                       placeholder="e.g. Facility Address, City"
                       placeholderTextColor="#94A3B8"

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { DISTRIBUTOR_RATE_PER_CAN, readDistributorSettlements } from '../src/screens/distributor/distributorSettlements.ts';
+import { readDistributorSettlements } from '../src/screens/distributor/distributorSettlements.ts';
 
-test('Distributor estimates use ₹10 per can while payouts use the recorded net amount', () => {
-  assert.equal(DISTRIBUTOR_RATE_PER_CAN * 7, 70);
+test('Distributor payouts use the recorded net amount and backend runtime rate', () => {
   const [row] = readDistributorSettlements([{
     settlement_id: 'DIST-1',
     payee_role: 'DISTRIBUTOR',

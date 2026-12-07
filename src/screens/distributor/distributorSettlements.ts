@@ -1,5 +1,3 @@
-export const DISTRIBUTOR_RATE_PER_CAN = 10;
-
 export interface DistributorSettlement {
   id: string;
   campaignTitle: string;

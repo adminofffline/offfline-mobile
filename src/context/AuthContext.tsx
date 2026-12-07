@@ -5,6 +5,9 @@ import { authApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import apiCache from '../api/cache';
 import { normalizeApiError } from '../utils/apiError';
+import { refreshRuntimeConfig, clearRuntimeConfig } from '../services/appConfig';
+import { syncAuthoritativeClock, resetClockClient } from '../services/clockService';
+import { startRealtimeSync, stopRealtimeSync } from '../services/realtimeClient';
 
 interface AuthContextType {
   user: User | null;
@@ -40,7 +43,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const isAuthenticatingRef = useRef(false);
 
+  const bootstrapBackendServices = useCallback(() => {
+    refreshRuntimeConfig(true).catch(() => {});
+    syncAuthoritativeClock().catch(() => {});
+    startRealtimeSync();
+  }, []);
+
   const signOut = useCallback(async () => {
+    stopRealtimeSync();
+    clearRuntimeConfig();
+    resetClockClient();
     try {
       await authApi.logout().catch(() => {});
     } catch (e) {}
@@ -55,40 +67,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await SecureStorage.init();
       const savedToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
-      const savedUser = SecureStorage.getCachedUser() || (await SecureStorage.getUser());
 
-      if (savedToken && savedUser) {
+      if (savedToken) {
         setToken(savedToken);
-        const userRole = normalizeRole(savedUser.role);
-        setUser(savedUser);
-        setRole(userRole);
-        // Instant 0ms transition: unblock loading immediately with cached session
-        setLoading(false);
-
-        // Validate / refresh token with live backend asynchronously in background
-        authApi.me()
-          .then(async (res) => {
-            if (res.data?.user || res.data?.profile) {
-              const fetchedUser = res.data.user || res.data.profile;
-              const fetchedRole = normalizeRole(fetchedUser.role);
-              setUser(fetchedUser);
-              setRole(fetchedRole);
-              await SecureStorage.setUser(fetchedUser);
-            }
-          })
-          .catch((err) => {
-            if (err.response?.status === 401) {
-              signOut();
-            }
-          });
-        return;
+        const res = await authApi.me();
+        const fetchedUser = res.data?.user || res.data?.profile;
+        if (fetchedUser) {
+          const fetchedRole = normalizeRole(fetchedUser.role);
+          setUser(fetchedUser);
+          setRole(fetchedRole);
+          await SecureStorage.setUser(fetchedUser);
+          bootstrapBackendServices();
+        } else {
+          await signOut();
+        }
       }
-    } catch (e) {
-      console.warn('Failed to restore mobile auth session:', e);
+    } catch (e: any) {
+      if (e?.response?.status === 401) {
+        await signOut();
+      } else {
+        console.warn('Failed to restore mobile auth session:', e);
+      }
     } finally {
       setLoading(false);
     }
-  }, [signOut]);
+  }, [bootstrapBackendServices, signOut]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -133,6 +136,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setToken(res.data.token);
         setUser(u);
         setRole(normalized);
+        bootstrapBackendServices();
         return { success: true };
       }
       return { success: false, message: res.data?.message || 'Login failed' };
@@ -141,7 +145,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       isAuthenticatingRef.current = false;
     }
-  }, []);
+  }, [bootstrapBackendServices]);
 
 
   const updateProfile = useCallback(async (data: any): Promise<boolean> => {

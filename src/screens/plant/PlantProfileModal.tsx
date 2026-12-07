@@ -42,7 +42,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
     user?.plant_profile?.isi_licence_number ||
     (user as any)?.isi_number ||
     (user as any)?.isi ||
-    'CM/L-8291024'
+    ''
   );
   const [dailyCapacity, setDailyCapacity] = useState(
     user?.dailyCapacity || (user?.plant_profile?.max_capacity ? `${user.plant_profile.max_capacity} Units/day` : '')
@@ -70,10 +70,10 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
       });
 
       await plantApi.saveCapacity({
-        min_capacity: 500,
-        max_capacity: parseInt(dailyCapacity.replace(/[^0-9]/g, ''), 10) || 50000,
+        min_capacity: 0,
+        max_capacity: parseInt(dailyCapacity.replace(/[^0-9]/g, ''), 10) || 0,
         has_inhouse_printer: hasInhousePrinter,
-        city: 'Chennai',
+        city: user?.city || '',
       });
 
       try {
@@ -131,7 +131,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
                 </View>
                 <TextInput
                   style={[styles.input, styles.lockedInput]}
-                  value={plantName || 'AquaPure Chennai Bottling'}
+                  value={plantName || '—'}
                   editable={false}
                 />
               </View>
@@ -145,7 +145,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
                 </View>
                 <TextInput
                   style={[styles.input, styles.lockedInput, { fontFamily: 'monospace', fontWeight: '700' }]}
-                  value={isiNumber || 'CM/L-8291024'}
+                  value={isiNumber || '—'}
                   editable={false}
                   autoCapitalize="characters"
                 />
@@ -167,7 +167,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
                       setDailyCapacity(digits ? Number(digits).toLocaleString('en-IN') : '');
                     }}
                     keyboardType="number-pad"
-                    placeholder="50,000"
+                    placeholder="Enter daily capacity"
                     placeholderTextColor="#94A3B8"
                   />
                   <View style={styles.capacitySuffixBadge}>
@@ -185,7 +185,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
                 </View>
                 <TextInput
                   style={[styles.input, styles.lockedInput, { minHeight: 48 }]}
-                  value={address || '12/4, 2nd Avenue, Shanthi Colony, Anna Nagar, Chennai'}
+                  value={address || '—'}
                   editable={false}
                   multiline
                 />

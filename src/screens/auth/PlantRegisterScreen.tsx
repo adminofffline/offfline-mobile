@@ -68,7 +68,7 @@ export function PlantRegisterScreen({ navigation }: any) {
         plantName: form.plantName.trim(),
         pincode: form.pincode,
         area: form.area.trim(),
-        address: `${form.area.trim()}, Chennai - ${form.pincode}`,
+        address: `${form.area.trim()} - ${form.pincode}`,
         email,
         password: form.password,
       } as any);

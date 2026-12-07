@@ -78,10 +78,11 @@ import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/co
 import { TabErrorBoundary } from '../../components/common/TabErrorBoundary';
 import { InlineError } from '../../components/common/DataStates';
 import { normalizeApiError } from '../../utils/apiError';
+import { useRuntimeConfig } from '../../services/appConfig';
+import { subscribeRealtimeEvents } from '../../services/realtimeClient';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
 import {
-  DISTRIBUTOR_RATE_PER_CAN,
   formatSettlementAmount,
   readDistributorSettlements,
   type DistributorSettlement as SettlementRecord,
@@ -133,13 +134,13 @@ const RupeeBadgeIcon = ({ size = 20, color = '#7C3AED' }: { size?: number; color
 );
 
 const cleanLocationDisplay = (loc?: string): string => {
-  if (!loc) return 'Chennai';
+  if (!loc) return 'Location unavailable';
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
     .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
-    .trim() || 'Chennai';
+    .trim() || 'Location unavailable';
 };
 
 // ── Apple Shimmer Skeleton Block ──
@@ -407,11 +408,11 @@ function mapDistributorScan(scan: any, index: number, fromAudit = false): ScanRe
     campaign_title: scan.campaign_name || scan.campaign_title || (fromAudit ? 'Offfline Partner Campaign' : 'Offfline Campaign'),
     campaignId: String(scan.campaign_id || ''),
     brandName: scan.brand_name || '',
-    location_name: scan.location_name || (fromAudit ? 'Chennai Zone' : 'Chennai Hub'),
+    location_name: scan.location_name || '',
     scanDay: scannedAt ? getScanDay(scannedAt) : '',
     deliveryTime: scannedAt
       ? new Date(scannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-      : '11:30 AM',
+      : 'Time unavailable',
     status: 'VERIFIED',
   };
 }
@@ -626,6 +627,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const inFlightScanCodesRef = useRef<Set<string>>(new Set());
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
+  const runtimeConfig = useRuntimeConfig();
+  const distributorRatePerCan = runtimeConfig.distributorRatePerCan;
+
   const [activeTab, setActiveTab] = useState<'scan-reports' | 'settlement-report'>('scan-reports');
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -819,10 +823,19 @@ export function DistributorDashboardScreen({ navigation }: any) {
 
   useEffect(() => {
     loadProductionData();
-    const interval = setInterval(() => {
-      loadProductionData(false);
-    }, 4000);
-    return () => clearInterval(interval);
+    const unsubscribe = subscribeRealtimeEvents((eventName) => {
+      if (
+        eventName === 'qr:scanned' ||
+        eventName === 'settlement:updated' ||
+        eventName === 'workorder:updated' ||
+        eventName === 'campaign:updated' ||
+        eventName === 'pricing:updated' ||
+        eventName === 'app:foreground'
+      ) {
+        loadProductionData(true);
+      }
+    });
+    return unsubscribe;
   }, [loadProductionData]);
 
   useEffect(() => {
@@ -930,7 +943,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             campaign_title: res.data.campaign_title || res.data.campaign?.title || 'Live Delivery Batch',
             campaignId: String(res.data.campaign_id || res.data.campaign?._id || ''),
             brandName: res.data.brand_name || res.data.campaign?.brand || '',
-            location_name: res.data.location_name || 'Chennai Central Hub',
+            location_name: res.data.location_name || currentUser?.city || '',
             scanDay: getScanDay(scannedAt),
             deliveryTime: formattedDeliveryTime,
             status: 'VERIFIED',
@@ -1205,13 +1218,17 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <AnimatedGlassMetricTile
                   icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
                   iconBgColor="#F5F3FF"
-                  unitText={formatSettlementAmount(DISTRIBUTOR_RATE_PER_CAN) + ' / can'}
+                  unitText={
+                    distributorRatePerCan !== null
+                      ? formatSettlementAmount(distributorRatePerCan) + ' / can'
+                      : 'Rate unavailable'
+                  }
                   unitTextColor="#7C3AED"
                   unitBgColor="#F5F3FF"
                   value={
-                    loadError && scans.length === 0
+                    (loadError && scans.length === 0) || distributorRatePerCan === null
                       ? '—'
-                      : `₹${(scans.length * DISTRIBUTOR_RATE_PER_CAN).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
+                      : `₹${(scans.length * distributorRatePerCan).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
                   }
                   label="Estimated Commission"
                   delay={60}

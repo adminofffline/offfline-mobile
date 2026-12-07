@@ -1,12 +1,10 @@
 import api from './client';
-import { CHENNAI_LOCALITY_PROFILES } from '../utils/locationProfiles';
 
 const cache = new Map<string, string | null>();
 
 /**
- * Resolves a 6-digit pincode to its locality name (e.g. 600091 -> "Madipakkam")
- * using the backend pincode master. Falls back to the bundled Chennai list when offline.
- * Returns null when the pincode is unknown.
+ * Resolves a 6-digit pincode to its locality name using the authoritative backend pincode master.
+ * Returns null when the pincode is unknown or unavailable.
  */
 export async function lookupLocality(pincode: string): Promise<string | null> {
   const pin = String(pincode || '').trim();
@@ -17,14 +15,13 @@ export async function lookupLocality(pincode: string): Promise<string | null> {
   try {
     const res = await api.get(`/pincodes/${pin}`, { timeout: 6000 });
     locality = res.data?.pincode?.locality || null;
+    cache.set(pin, locality);
   } catch (e: any) {
-    if (e?.response?.status !== 404) {
-      // Network problem: use the bundled list but don't cache, so we retry next time
-      return CHENNAI_LOCALITY_PROFILES[pin]?.name || null;
+    if (e?.response?.status === 404) {
+      cache.set(pin, null);
     }
+    return null;
   }
-  if (!locality) locality = CHENNAI_LOCALITY_PROFILES[pin]?.name || null;
-  cache.set(pin, locality);
   return locality;
 }
 
@@ -36,10 +33,7 @@ export interface LocalityOption {
 let allLocalities: LocalityOption[] | null = null;
 let allLocalitiesPromise: Promise<LocalityOption[]> | null = null;
 
-const bundledLocalities = (): LocalityOption[] =>
-  Object.values(CHENNAI_LOCALITY_PROFILES).map((p) => ({ locality: p.name, pincode: p.pincode }));
-
-/** Loads every active area/locality from the backend once (≈160 rows) and caches it. */
+/** Loads active areas/localities from the authoritative backend /pincodes endpoint. */
 export function fetchAllLocalities(): Promise<LocalityOption[]> {
   if (allLocalities) return Promise.resolve(allLocalities);
   if (!allLocalitiesPromise) {
@@ -57,12 +51,14 @@ export function fetchAllLocalities(): Promise<LocalityOption[]> {
             seen.add(key);
             return true;
           });
-        allLocalities = list.length ? list : bundledLocalities();
-        return allLocalities;
+        if (list.length > 0) {
+          allLocalities = list;
+        }
+        return list;
       })
       .catch(() => {
-        allLocalitiesPromise = null; // retry next time
-        return bundledLocalities();
+        allLocalitiesPromise = null; // allow retry on next focus/query
+        return [];
       });
   }
   return allLocalitiesPromise;

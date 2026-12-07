@@ -39,6 +39,7 @@ import { SoundService } from '../../utils/soundService';
 import { extractCleanQrId } from '../../utils/locationProfiles';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { CONFIG } from '../../constants/config';
+import { getRuntimeConfig } from '../../services/appConfig';
 import { ScanResultModal, ScanResultData } from '../../components/ScanResultModal';
 
 interface QRScannerModalProps {
@@ -148,7 +149,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         qrId: cleanCode,
         canId: cleanCode.startsWith('CAN-') ? cleanCode : `CAN-${cleanCode.slice(-6).toUpperCase()}`,
         campaignTitle: campaignTitle || (isPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
-        locationName: user?.city || 'Chennai Hub',
+        locationName: user?.city || '',
         scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
@@ -243,8 +244,11 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       campaignTitle: campaignTitle || (isPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
       plantName: user?.plantName || user?.fullName || 'Water Plant Facility',
       distributorName: user?.companyName || user?.fullName || 'Distributor Logistics Hub',
-      locationName: user?.city || 'Chennai Hub',
-      payoutAmount: isPlant ? 0.50 : 1.00,
+      locationName: user?.city || '',
+      payoutAmount:
+        (isPlant
+          ? getRuntimeConfig().plantRatePerCan
+          : getRuntimeConfig().distributorRatePerCan) ?? undefined,
       currentCount: scannedSessionCount + 1,
       scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
       timestamp: nowTimeStr,
@@ -262,7 +266,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
           campaign_id: campaignId,
           plant_id: user?._id || (user as any)?.plant_profile?.plant_id,
           plant_name: user?.plantName || user?.fullName || 'Water Plant',
-          location_name: user?.city || 'Chennai',
+          location_name: user?.city || '',
           latitude: activeCoords.latitude,
           longitude: activeCoords.longitude,
           accuracy: activeCoords.accuracy,
