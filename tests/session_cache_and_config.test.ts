@@ -28,3 +28,25 @@ test('apiCache never includes raw auth tokens in cache keys', () => {
   assert.doesNotMatch(cacheSource, /getCachedToken|Authorization|Bearer/);
   assert.match(cacheSource, /sessionGeneration/);
 });
+
+test('clockService and config use production-safe /public/health without routine /clock or /test/clock calls', () => {
+  const clockSource = fs.readFileSync('src/services/clockService.ts', 'utf8');
+  const configSource = fs.readFileSync('src/constants/config.ts', 'utf8');
+  assert.match(clockSource, /\/public\/health/);
+  assert.doesNotMatch(clockSource, /api\.get\(['"]\/clock['"]\)/);
+  assert.doesNotMatch(configSource, /['"]\/clock['"]/);
+});
+
+test('dashboards use SSE realtimeClient instead of 4s polling intervals', () => {
+  const plantDash = fs.readFileSync('src/screens/plant/PlantDashboardScreen.tsx', 'utf8');
+  const distDash = fs.readFileSync('src/screens/distributor/DistributorDashboardScreen.tsx', 'utf8');
+  assert.doesNotMatch(plantDash, /loadProductionData\([^)]*\)[\s\S]{0,40}4000/);
+  assert.doesNotMatch(distDash, /loadProductionData\([^)]*\)[\s\S]{0,40}4000/);
+});
+
+test('android/app/build.gradle enforces release signing only on release tasks', () => {
+  const gradle = fs.readFileSync('android/app/build.gradle', 'utf8');
+  assert.match(gradle, /isReleaseTask/);
+  assert.match(gradle, /if \(isReleaseTask\)/);
+  assert.match(gradle, /Release signing credentials are missing/);
+});

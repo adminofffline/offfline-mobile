@@ -317,8 +317,8 @@ export async function hydrateRuntimeConfig(options?: {
 
   const baseEndpoints = options?.endpoints ?? (
     options?.authToken
-      ? ['/public/health', '/public/pricing', '/clock', '/payments/config']
-      : ['/public/health', '/public/pricing', '/clock']
+      ? ['/public/health', '/public/pricing', '/payments/config']
+      : ['/public/health', '/public/pricing']
   );
 
   hydrationInFlight = (async () => {

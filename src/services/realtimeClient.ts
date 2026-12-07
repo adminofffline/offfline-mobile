@@ -95,6 +95,9 @@ function handleRealtimePayload(eventName: string, rawData: string) {
   if (eventName === 'pricing:updated') {
     const token = SecureStorage.getCachedToken();
     hydrateRuntimeConfig({ authToken: token }).catch(() => {});
+  } else if (eventName === 'clock:updated') {
+    const { applyClockPayload } = require('./clockService');
+    applyClockPayload(payload);
   }
 
   notifySubscribers(eventName, tags, payload);
