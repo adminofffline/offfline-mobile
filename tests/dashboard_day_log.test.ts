@@ -37,6 +37,7 @@ test('distributor delivery rows are not tappable and the delivery-details sheet 
 
 test('distributor dashboard shows no Active Orders / Active Routes tiles', () => {
   assert.doesNotMatch(dist, /Active Orders|Active Routes|uniqueCampaignsCount|uniqueRoutesCount/);
+  assert.doesNotMatch(dist, /Showing all \{filteredRecords\.length\} deliveries|deliveries loaded/);
   assert.match(dist, /label="Delivered Bottles"/);
   assert.match(dist, /label="Estimated Commission"/);
 });

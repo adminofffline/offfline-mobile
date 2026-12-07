@@ -47,7 +47,6 @@ import {
   Building2,
   Mail,
   Phone,
-  FileCheck,
   CreditCard,
   Lock,
   AlertCircle,
@@ -348,16 +347,16 @@ const AnimatedGlassMetricTile = React.memo(AnimatedGlassMetricTileComponent);
 
 // ── Apple Scan Card Skeleton Placeholder ──
 const ScanCardSkeleton = () => (
-  <View style={styles.scanCardSkeleton}>
+  <View style={styles.scanCard}>
     <View style={styles.scanCardLeft}>
-      <View style={{ flex: 1, gap: 5 }}>
-        <ShimmerBlock style={{ width: '55%', height: 15 }} borderRadius={5} />
-        <ShimmerBlock style={{ width: '70%', height: 11 }} borderRadius={3} />
+      <View style={{ flex: 1, gap: 6 }}>
+        <ShimmerBlock style={{ width: '52%', height: 15 }} borderRadius={5} />
+        <ShimmerBlock style={{ width: '68%', height: 12 }} borderRadius={4} />
       </View>
     </View>
-    <View style={{ alignItems: 'flex-end', gap: 5 }}>
-      <ShimmerBlock style={{ width: 60, height: 20 }} borderRadius={10} />
-      <ShimmerBlock style={{ width: 40, height: 10 }} borderRadius={3} />
+    <View style={{ alignItems: 'flex-end', gap: 6 }}>
+      <ShimmerBlock style={{ width: 64, height: 14 }} borderRadius={4} />
+      <ShimmerBlock style={{ width: 38, height: 12 }} borderRadius={4} />
     </View>
   </View>
 );
@@ -435,14 +434,14 @@ const DistributorScanCardItem = React.memo(({
       </View>
       <View style={styles.scanCardRight}>
         {isDuplicate ? (
-          <View style={styles.appleDuplicatePill}>
-            <View style={styles.duplicateDot} />
-            <Text style={styles.appleDuplicateText}>Already Scanned</Text>
+          <View style={styles.scanStatusRow}>
+            <AlertCircle size={14} color="#D97706" strokeWidth={2.2} />
+            <Text style={styles.scanDuplicateText}>Already Scanned</Text>
           </View>
         ) : (
-          <View style={styles.appleVerifiedPill}>
-            <View style={styles.verifiedDot} />
-            <Text style={styles.appleVerifiedText}>Verified</Text>
+          <View style={styles.scanStatusRow}>
+            <CheckCircle2 size={14} color="#10B981" strokeWidth={2.2} />
+            <Text style={styles.scanVerifiedText}>Verified</Text>
           </View>
         )}
         <Text style={styles.scanTime}>{scan.deliveryTime}</Text>
@@ -681,8 +680,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
   );
   const [profileEmail, setProfileEmail] = useState(currentUser?.email || '');
   const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
-  const [profileGstin, setProfileGstin] = useState(currentUser?.distributor_profile?.gstin || '');
-  const [profileLicenseId, setProfileLicenseId] = useState(currentUser?.distributor_profile?.license_id || '');
   const [profileBankName, setProfileBankName] = useState(currentUser?.distributor_profile?.bank_name || '');
   const [profileAccountNo, setProfileAccountNo] = useState(currentUser?.distributor_profile?.account_no || '');
   const [profileIfsc, setProfileIfsc] = useState(currentUser?.distributor_profile?.ifsc_code || '');
@@ -748,8 +745,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
         if (u.companyName || u.fullName) setProfileOrgName(u.companyName || u.fullName);
         if (u.email) setProfileEmail(u.email);
         if (u.phone) setProfilePhone(u.phone);
-        if (u.gstin) setProfileGstin(u.gstin);
-        if (u.license_id) setProfileLicenseId(u.license_id);
       }
 
       const backendScans = distRes?.data?.scans || [];
@@ -1016,8 +1011,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
         fullName: profileOrgName,
         email: profileEmail,
         phone: profilePhone,
-        gstin: profileGstin,
-        license_id: profileLicenseId,
         bank_name: profileBankName,
         account_no: profileAccountNo,
         ifsc: profileIfsc,
@@ -1259,12 +1252,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 </NativePressable>
               </View>
             ) : (isHistoricalScanDay ? scanHistory === null : loading && scans.length === 0) ? (
-              <>
+              <View style={styles.scanRowsSurface}>
                 <ScanCardSkeleton />
-                <ScanCardSkeleton />
-                <ScanCardSkeleton />
-                <ScanCardSkeleton />
-              </>
+                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+              </View>
             ) : filteredRecords.length === 0 ? (
               <View style={styles.emptyState}>
                 <View style={styles.emptyIconCircle}>
@@ -1287,34 +1280,28 @@ export function DistributorDashboardScreen({ navigation }: any) {
               </View>
             ) : (
               <>
-                {displayedScans.map((scan) => (
-                  <DistributorScanCardItem key={scan.id} scan={scan} />
-                ))}
+                <View style={styles.scanRowsSurface}>
+                  {displayedScans.map((scan, index) => (
+                    <View key={scan.id} style={index > 0 ? styles.scanRowDivider : undefined}>
+                      <DistributorScanCardItem key={scan.id} scan={scan} />
+                    </View>
+                  ))}
+                </View>
 
                 {/* ── Pagination / Lazy Loading Footer ── */}
-                {filteredRecords.length > PAGE_SIZE && (
+                {filteredRecords.length > scansLimit && (
                   <View style={styles.paginationContainer}>
-                    {filteredRecords.length > scansLimit ? (
-                      <NativePressable
-                        style={styles.loadMoreBtn}
-                        onPress={() => setScansLimit((prev) => Math.min(prev + PAGE_SIZE, filteredRecords.length))}
-                        hapticType="selection"
-                        scaleActive={0.95}
-                      >
-                        <Text style={styles.loadMoreBtnText}>
-                          Load More (+{Math.min(PAGE_SIZE, filteredRecords.length - scansLimit)})
-                        </Text>
-                        <ChevronDown size={15} color="#111C24" />
-                      </NativePressable>
-                    ) : (
-                      <View style={styles.allLoadedBadge}>
-                        <Check size={13} color="#059669" />
-                        <Text style={styles.allLoadedText}>Showing all {filteredRecords.length} deliveries</Text>
-                      </View>
-                    )}
-                    <Text style={styles.paginationCountSub}>
-                      {displayedScans.length} of {filteredRecords.length} deliveries loaded
-                    </Text>
+                    <NativePressable
+                      style={styles.loadMoreBtn}
+                      onPress={() => setScansLimit((prev) => Math.min(prev + PAGE_SIZE, filteredRecords.length))}
+                      hapticType="selection"
+                      scaleActive={0.95}
+                    >
+                      <Text style={styles.loadMoreBtnText}>
+                        Load More (+{Math.min(PAGE_SIZE, filteredRecords.length - scansLimit)})
+                      </Text>
+                      <ChevronDown size={15} color="#111C24" />
+                    </NativePressable>
                   </View>
                 )}
               </>
@@ -1583,39 +1570,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 </View>
               </View>
 
-              {/* Row 3 (2 Columns): GSTIN & License ID */}
-              <View style={styles.formRow2Col}>
-                <View style={styles.formCol}>
-                  <Text style={styles.inputLabel}>GSTIN NUMBER</Text>
-                  <View style={styles.inputFieldContainer}>
-                    <FileCheck size={14} color="#0284C7" strokeWidth={2} />
-                    <TextInput
-                      style={[styles.modalTextInput, styles.monoInputText]}
-                      value={profileGstin}
-                      onChangeText={setProfileGstin}
-                      placeholder="GSTIN"
-                      placeholderTextColor="#94A3B8"
-                      autoCapitalize="characters"
-                    />
-                  </View>
-                </View>
-                <View style={styles.formCol}>
-                  <Text style={styles.inputLabel}>PARTNER LICENSE ID</Text>
-                  <View style={styles.inputFieldContainer}>
-                    <ShieldCheck size={14} color="#0284C7" strokeWidth={2} />
-                    <TextInput
-                      style={[styles.modalTextInput, styles.monoInputText]}
-                      value={profileLicenseId}
-                      onChangeText={setProfileLicenseId}
-                      placeholder="License ID"
-                      placeholderTextColor="#94A3B8"
-                      autoCapitalize="characters"
-                    />
-                  </View>
-                </View>
-              </View>
-
-              {/* Row 4 (2 Columns): Bank Name & Daily Capacity */}
+              {/* Row 3 (2 Columns): Bank Name & Daily Capacity */}
               <View style={styles.formRow2Col}>
                 <View style={styles.formCol}>
                   <Text style={styles.inputLabel}>SETTLEMENT BANK</Text>
@@ -2100,109 +2055,70 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  // Scans List (Apple Minimalist)
+  // Scans List (Clean Divider Rows)
   scansList: {
     gap: 8,
+  },
+  scanRowsSurface: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  scanRowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
   },
   scanCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
-    borderRadius: 22,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-    marginBottom: 14,
-  },
-  scanCardSkeleton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
-    borderRadius: 22,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-    marginBottom: 14,
   },
   scanCardLeft: {
     flex: 1,
-    marginRight: 8,
+    marginRight: 12,
   },
   scanCardTextWrap: {
-    gap: 2,
+    gap: 4,
   },
   scanCanId: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#111827',
     letterSpacing: -0.2,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
   },
   scanCampaignSub: {
     fontSize: 12.5,
-    fontWeight: '500',
-    color: '#64748B',
+    fontWeight: '400',
+    color: '#6B7280',
   },
   scanCardRight: {
     alignItems: 'flex-end',
-    gap: 3,
+    gap: 4,
   },
-  appleVerifiedPill: {
+  scanStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 9999,
+    gap: 4,
   },
-  verifiedDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981',
-  },
-  appleVerifiedText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+  scanVerifiedText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: '#059669',
   },
-  appleDuplicatePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#FEF3C7',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 9999,
-  },
-  duplicateDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#D97706',
-  },
-  appleDuplicateText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+  scanDuplicateText: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: '#D97706',
   },
   scanTime: {
-    fontSize: 11.5,
-    color: '#8E8E93',
-    fontWeight: '600',
+    fontSize: 12,
+    color: '#6B7280',
+    fontWeight: '500',
   },
 
   // Empty State
@@ -3245,11 +3161,6 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     color: '#64748B',
-  },
-  paginationCountSub: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: '#94A3B8',
   },
 
   // ── Apple Popped-Out Sheet (No Dark Background) ──

@@ -38,3 +38,8 @@ test('scanner fades out before the dashboard is shown (no overlap on close)', ()
   assert.match(modal, /beginClose\(\);\s*fadeOutThen\(onClose\);/);
   assert.match(modal, /fadeOutThen\(\(\) => \{\s*if \(onComplete\) onComplete\(count\);\s*else onClose\(\);/);
 });
+
+test('distributor edit profile omits GSTIN and Partner License ID fields', () => {
+  const dist = read('src/screens/distributor/DistributorDashboardScreen.tsx');
+  assert.doesNotMatch(dist, /GSTIN NUMBER|PARTNER LICENSE ID|profileGstin|profileLicenseId/);
+});
