@@ -29,14 +29,19 @@ import { Header } from '../../components/Header';
 import { UserMenuModal } from '../../components/UserMenuModal';
 import { PlantProfileModal } from './PlantProfileModal';
 import { NativePressable } from '../../components/common/NativePressable';
+import { ScreenSkeleton } from '../../components/common/SkeletonLoader';
+import { ErrorState, InlineError, EmptyState, MetricState } from '../../components/common/DataStates';
+import { normalizeApiError } from '../../utils/apiError';
 
 export const PlantOutputScreen: React.FC = () => {
-  const cachedEntries = apiCache.get<any>('manufacturer_output')?.data?.entries || [];
+  const cachedEntry = apiCache.get<any>('manufacturer_output');
+  const cachedEntries = cachedEntry?.data?.entries || [];
 
   const [entries, setEntries] = useState<PlantDailyOutputEntry[]>(
     Array.isArray(cachedEntries) ? cachedEntries : []
   );
-  const [loading, setLoading] = useState(entries.length === 0);
+  const [loading, setLoading] = useState(!cachedEntry);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showLogModal, setShowLogModal] = useState(false);
 
   const [formDate, setFormDate] = useState(new Date().toISOString().split('T')[0]);
@@ -44,6 +49,7 @@ export const PlantOutputScreen: React.FC = () => {
   const [formStickersApplied, setFormStickersApplied] = useState('');
   const [formNotes, setFormNotes] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -52,14 +58,16 @@ export const PlantOutputScreen: React.FC = () => {
     if (entries.length === 0 || forceRefresh) {
       setLoading(true);
     }
+    setLoadError(null);
     try {
-      const res = await plantApi.getOutput(forceRefresh).catch(() => null);
+      const res = await plantApi.getOutput(forceRefresh);
       const list = res?.data?.entries || res?.data;
       if (Array.isArray(list)) {
         setEntries(list);
       }
     } catch (e) {
-      console.warn('Failed to load daily output logs:', e);
+      const norm = normalizeApiError(e);
+      setLoadError(norm.message);
     } finally {
       setLoading(false);
     }
@@ -72,13 +80,28 @@ export const PlantOutputScreen: React.FC = () => {
   const handleAddEntry = async () => {
     if (!formCansFilled || !formStickersApplied) return;
 
+    const cansFilled = parseInt(formCansFilled, 10);
+    const stickersApplied = parseInt(formStickersApplied, 10);
+    if (!Number.isFinite(cansFilled) || cansFilled < 0 || !Number.isFinite(stickersApplied) || stickersApplied < 0) {
+      setSaveError('Please enter valid non-negative numbers for cans filled and sleeves applied.');
+      return;
+    }
+
     setIsSaving(true);
+    setSaveError(null);
     try {
+      await plantApi.saveOutput({
+        date: formDate,
+        cans_filled: cansFilled,
+        stickers_applied: stickersApplied,
+        batch_notes: formNotes || null,
+      });
+
       const newLog: PlantDailyOutputEntry = {
         id: `log_${Date.now()}`,
         date: formDate,
-        cans_filled: parseInt(formCansFilled, 10),
-        stickers_applied: parseInt(formStickersApplied, 10),
+        cans_filled: cansFilled,
+        stickers_applied: stickersApplied,
         batch_notes: formNotes || null,
         status: 'VERIFIED',
       };
@@ -87,20 +110,14 @@ export const PlantOutputScreen: React.FC = () => {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
       } catch (e) {}
 
-      await plantApi.saveOutput({
-        date: formDate,
-        cans_filled: parseInt(formCansFilled, 10),
-        stickers_applied: parseInt(formStickersApplied, 10),
-        batch_notes: formNotes || null,
-      }).catch(() => {});
-
       setEntries((prev) => [newLog, ...prev]);
       setFormCansFilled('');
       setFormStickersApplied('');
       setFormNotes('');
       setShowLogModal(false);
     } catch (e) {
-      console.warn('Failed to save log entry:', e);
+      const norm = normalizeApiError(e);
+      setSaveError(norm.message);
     } finally {
       setIsSaving(false);
     }
@@ -117,28 +134,49 @@ export const PlantOutputScreen: React.FC = () => {
         onOpenUserMenu={() => setShowUserMenu(true)}
       />
 
+      {loading && entries.length === 0 && !loadError ? (
+        <ScreenSkeleton count={4} />
+      ) : loadError && entries.length === 0 ? (
+        <View style={{ padding: SPACING.lg, flex: 1, justifyContent: 'center' }}>
+          <ErrorState
+            title="Could Not Load Output Logs"
+            message={loadError}
+            onRetry={() => loadData(true)}
+          />
+        </View>
+      ) : (
       <FlatList
         data={entries}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={loadData} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => loadData(true)} />}
         contentContainerStyle={styles.scrollContent}
         ListHeaderComponent={
           <View style={styles.headerSection}>
+            {loadError && (
+              <InlineError message={loadError} onRetry={() => loadData(true)} />
+            )}
+
             {/* Metric Summary Cards */}
             <View style={styles.metricsGrid}>
               <View style={[styles.metricCard, { borderLeftColor: COLORS.plantAccent }]}>
                 <Text style={styles.metricLabel}>TOTAL CANS FILLED</Text>
-                <Text style={[styles.metricValue, { color: COLORS.plantAccent }]}>
-                  {totalCans.toLocaleString()}
-                </Text>
+                <MetricState
+                  loading={loading && entries.length === 0}
+                  error={entries.length === 0 ? loadError : null}
+                  value={loadError && entries.length === 0 ? null : totalCans.toLocaleString()}
+                  valueStyle={[styles.metricValue, { color: COLORS.plantAccent }]}
+                />
                 <Text style={styles.metricSub}>Bottled Output</Text>
               </View>
 
               <View style={[styles.metricCard, { borderLeftColor: COLORS.info }]}>
                 <Text style={styles.metricLabel}>SLEEVES APPLIED</Text>
-                <Text style={[styles.metricValue, { color: COLORS.info }]}>
-                  {totalStickers.toLocaleString()}
-                </Text>
+                <MetricState
+                  loading={loading && entries.length === 0}
+                  error={entries.length === 0 ? loadError : null}
+                  value={loadError && entries.length === 0 ? null : totalStickers.toLocaleString()}
+                  valueStyle={[styles.metricValue, { color: COLORS.info }]}
+                />
                 <Text style={styles.metricSub}>Roll Labels Placed</Text>
               </View>
             </View>
@@ -148,7 +186,10 @@ export const PlantOutputScreen: React.FC = () => {
               <Text style={styles.sectionTitle}>Shift Output Records</Text>
               <NativePressable
                 style={styles.logBtn}
-                onPress={() => setShowLogModal(true)}
+                onPress={() => {
+                  setSaveError(null);
+                  setShowLogModal(true);
+                }}
                 haptic="impactLight"
                 scaleActive={0.96}
               >
@@ -196,7 +237,15 @@ export const PlantOutputScreen: React.FC = () => {
             )}
           </View>
         )}
+        ListEmptyComponent={
+          <EmptyState
+            title="No Output Logs Yet"
+            message="Tap 'Log Today's Output' to record daily verified can filling and sleeve counts."
+            icon={<Droplets size={28} color={COLORS.slate400} />}
+          />
+        }
       />
+      )}
 
       {/* Log Output Modal */}
       {showLogModal && (
@@ -219,6 +268,10 @@ export const PlantOutputScreen: React.FC = () => {
               </View>
 
               <View style={styles.formBody}>
+                {saveError && (
+                  <InlineError message={saveError} onRetry={handleAddEntry} />
+                )}
+
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>PRODUCTION DATE (YYYY-MM-DD)</Text>
                   <TextInput

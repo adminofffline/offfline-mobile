@@ -29,18 +29,24 @@ import { Header } from '../../components/Header';
 import { UserMenuModal } from '../../components/UserMenuModal';
 import { PlantProfileModal } from './PlantProfileModal';
 import { NativePressable } from '../../components/common/NativePressable';
+import { ScreenSkeleton } from '../../components/common/SkeletonLoader';
+import { ErrorState, InlineError, EmptyState } from '../../components/common/DataStates';
+import { normalizeApiError } from '../../utils/apiError';
 
 export const PlantBatchesScreen: React.FC = () => {
   const { user } = useAuth();
   
   // Instant 0ms hydration from cache
-  const cachedBatches = apiCache.get<any>('manufacturer_batches')?.data?.batches || [];
+  const cachedBatchesEntry = apiCache.get<any>('manufacturer_batches');
+  const cachedBatches = cachedBatchesEntry?.data?.batches || [];
   const cachedProfile = apiCache.get<any>(`plant_profile_${user?._id || 'me'}`)?.data?.profile?.plant_profile;
 
   const [batches, setBatches] = useState<PlantBatchItem[]>(cachedBatches);
-  const [loading, setLoading] = useState(cachedBatches.length === 0);
+  const [loading, setLoading] = useState(!cachedBatchesEntry);
+  const [error, setError] = useState<string | null>(null);
   const [savingCapacity, setSavingCapacity] = useState(false);
   const [capacityMessage, setCapacityMessage] = useState<string | null>(null);
+  const [capacityError, setCapacityError] = useState<string | null>(null);
 
   const [minCapacity, setMinCapacity] = useState(String(cachedProfile?.min_capacity || 500));
   const [maxCapacity, setMaxCapacity] = useState(String(cachedProfile?.max_capacity || 50000));
@@ -53,6 +59,7 @@ export const PlantBatchesScreen: React.FC = () => {
     if (batches.length === 0 || forceRefresh) {
       setLoading(true);
     }
+    setError(null);
     try {
       const profRes = await plantApi.getProfile(user?._id, forceRefresh).catch(() => null);
       if (profRes?.data?.profile?.plant_profile) {
@@ -62,11 +69,12 @@ export const PlantBatchesScreen: React.FC = () => {
         setHasInhousePrinter(Boolean(p.has_inhouse_printer));
       }
 
-      const res = await plantApi.getBatches(forceRefresh).catch(() => null);
+      const res = await plantApi.getBatches(forceRefresh);
       const list = res?.data?.batches || [];
       setBatches(list);
     } catch (e) {
-      console.warn('Failed to load plant batches:', e);
+      const norm = normalizeApiError(e);
+      setError(norm.message);
     } finally {
       setLoading(false);
     }
@@ -79,6 +87,7 @@ export const PlantBatchesScreen: React.FC = () => {
   const handleSaveCapacity = async () => {
     setSavingCapacity(true);
     setCapacityMessage(null);
+    setCapacityError(null);
     try {
       await plantApi.saveCapacity({
         min_capacity: parseInt(minCapacity, 10) || 500,
@@ -91,7 +100,8 @@ export const PlantBatchesScreen: React.FC = () => {
       } catch (e) {}
       setCapacityMessage('Water Plant capacity & labeling capability updated!');
     } catch (err: any) {
-      setCapacityMessage('Failed to update capacity profile');
+      const norm = normalizeApiError(err);
+      setCapacityError(norm.message);
     } finally {
       setSavingCapacity(false);
     }
@@ -105,13 +115,30 @@ export const PlantBatchesScreen: React.FC = () => {
         onOpenUserMenu={() => setShowUserMenu(true)}
       />
 
+      {loading && batches.length === 0 && !error ? (
+        <ScreenSkeleton count={4} />
+      ) : error && batches.length === 0 ? (
+        <View style={{ padding: SPACING.lg, flex: 1, justifyContent: 'center' }}>
+          <ErrorState
+            title="Could Not Load Plant Batches"
+            message={error}
+            onRetry={() => loadData(true)}
+          />
+        </View>
+      ) : (
       <FlatList
         data={batches}
         keyExtractor={(item, index) => item._id || item.id || `batch_${index}`}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={loadData} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => loadData(true)} />}
         contentContainerStyle={styles.scrollContent}
         ListHeaderComponent={
           <View style={styles.headerSection}>
+            {error && (
+              <InlineError message={error} onRetry={() => loadData(true)} />
+            )}
+            {capacityError && (
+              <InlineError message={capacityError} onRetry={handleSaveCapacity} />
+            )}
             {capacityMessage && (
               <View style={styles.statusBanner}>
                 <CheckCircle2 size={16} color={COLORS.success} />
@@ -200,15 +227,14 @@ export const PlantBatchesScreen: React.FC = () => {
           </View>
         )}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Package size={36} color={COLORS.slate300} />
-            <Text style={styles.emptyTitle}>No Assigned Campaigns</Text>
-            <Text style={styles.emptyDesc}>
-              No bottling batches currently allocated to this plant facility.
-            </Text>
-          </View>
+          <EmptyState
+            title="No Assigned Campaigns"
+            message="No bottling batches currently allocated to this plant facility."
+            icon={<Package size={28} color={COLORS.slate400} />}
+          />
         }
       />
+      )}
 
       {showUserMenu && (
         <UserMenuModal

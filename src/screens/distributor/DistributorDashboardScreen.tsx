@@ -75,6 +75,9 @@ import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
 import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
+import { TabErrorBoundary } from '../../components/common/TabErrorBoundary';
+import { InlineError } from '../../components/common/DataStates';
+import { normalizeApiError } from '../../utils/apiError';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
 import {
@@ -624,6 +627,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'scan-reports' | 'settlement-report'>('scan-reports');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleTabSelect = useCallback((tabKey: string) => {
     setActiveTab(tabKey as any);
@@ -732,13 +736,26 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // ── Load Real Production Data for Distributor with 0ms Cache & SWR ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
+      let primaryError: unknown = null;
       const [distRes, publicRes, settRes, profileRes] = await Promise.all([
         // Today's deliveries (whole day) — the scan log stays complete after the app is reopened.
-        distributorApi.getScans({ today_only: true }, true).catch(() => null),
+        distributorApi.getScans({ today_only: true }, true).catch((err) => {
+          primaryError = err;
+          return null;
+        }),
         api.get('/public/scan-audit?limit=50').catch(() => null),
-        distributorApi.getSettlements(undefined, true).catch(() => null),
+        distributorApi.getSettlements(undefined, true).catch((err) => {
+          primaryError = primaryError || err;
+          return null;
+        }),
         authApi.me().catch(() => null),
       ]);
+
+      if (primaryError && !distRes && !settRes) {
+        setLoadError(normalizeApiError(primaryError).message);
+      } else {
+        setLoadError(null);
+      }
 
       if (profileRes?.data?.user) {
         const u = profileRes.data.user;
@@ -1159,38 +1176,49 @@ export function DistributorDashboardScreen({ navigation }: any) {
       >
         {/* ── TAB 1: SCAN REPORTS (Persistent layout container for 0ms instant tab switching) ── */}
         <View style={{ display: activeTab === 'scan-reports' ? 'flex' : 'none' }}>
-          {/* ── UNIFIED MASTER METRICS CARD (Apple Liquid Frosted Glass) ── */}
-          <View style={styles.unifiedGlassMasterCard}>
-            <View style={styles.glassCardSpecularShine} />
+          <TabErrorBoundary tabName="Scan Reports">
+            {loadError && (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+                <InlineError message={loadError} onRetry={() => loadProductionData(true)} />
+              </View>
+            )}
 
-            <View style={styles.metricsGridRow}>
-              {/* Delivered Bottles */}
-              <AnimatedGlassMetricTile
-                icon={<BottleBadgeIcon size={16} color="#0891B2" />}
-                iconBgColor="#ECFEFF"
-                unitText="Cans"
-                unitTextColor="#475569"
-                unitBgColor="#F1F5F9"
-                value={scans.length.toLocaleString('en-IN')}
-                label="Delivered Bottles"
-                delay={0}
-                loading={loading}
-              />
+            {/* ── UNIFIED MASTER METRICS CARD (Apple Liquid Frosted Glass) ── */}
+            <View style={styles.unifiedGlassMasterCard}>
+              <View style={styles.glassCardSpecularShine} />
 
-              {/* 4. Distribution Commission */}
-              <AnimatedGlassMetricTile
-                icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
-                iconBgColor="#F5F3FF"
-                unitText={formatSettlementAmount(DISTRIBUTOR_RATE_PER_CAN) + ' / can'}
-                unitTextColor="#7C3AED"
-                unitBgColor="#F5F3FF"
-                value={`₹${(scans.length * DISTRIBUTOR_RATE_PER_CAN).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`}
-                label="Estimated Commission"
-                delay={60}
-                loading={loading}
-              />
+              <View style={styles.metricsGridRow}>
+                {/* Delivered Bottles */}
+                <AnimatedGlassMetricTile
+                  icon={<BottleBadgeIcon size={16} color="#0891B2" />}
+                  iconBgColor="#ECFEFF"
+                  unitText="Cans"
+                  unitTextColor="#475569"
+                  unitBgColor="#F1F5F9"
+                  value={loadError && scans.length === 0 ? '—' : scans.length.toLocaleString('en-IN')}
+                  label="Delivered Bottles"
+                  delay={0}
+                  loading={loading}
+                />
+
+                {/* 4. Distribution Commission */}
+                <AnimatedGlassMetricTile
+                  icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
+                  iconBgColor="#F5F3FF"
+                  unitText={formatSettlementAmount(DISTRIBUTOR_RATE_PER_CAN) + ' / can'}
+                  unitTextColor="#7C3AED"
+                  unitBgColor="#F5F3FF"
+                  value={
+                    loadError && scans.length === 0
+                      ? '—'
+                      : `₹${(scans.length * DISTRIBUTOR_RATE_PER_CAN).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
+                  }
+                  label="Estimated Commission"
+                  delay={60}
+                  loading={loading}
+                />
+              </View>
             </View>
-          </View>
 
           {/* ── SEARCH BAR (Pill Rounded Search Bar Matching Attachment) ── */}
           <View style={styles.searchContainer}>
@@ -1307,11 +1335,13 @@ export function DistributorDashboardScreen({ navigation }: any) {
               </>
             )}
           </View>
+          </TabErrorBoundary>
         </View>
 
         {/* ── TAB 2: SETTLEMENT REPORT (Persistent layout container for 0ms instant tab switching) ── */}
         <View style={{ display: activeTab === 'settlement-report' ? 'flex' : 'none' }}>
-          <View style={styles.settlementSection}>
+          <TabErrorBoundary tabName="Distributor Settlements">
+            <View style={styles.settlementSection}>
             <View style={styles.settlementTitleRow}>
               <Text style={styles.settlementHeaderTitle}>Settlements</Text>
               <NativePressable
@@ -1433,7 +1463,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 </>
               )}
             </View>
-          </View>
+            </View>
+          </TabErrorBoundary>
         </View>
       </ScrollView>
 

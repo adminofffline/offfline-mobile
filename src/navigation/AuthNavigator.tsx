@@ -4,8 +4,17 @@ import { UnifiedLoginScreen } from '../screens/auth/UnifiedLoginScreen';
 import { PlantRegisterScreen } from '../screens/auth/PlantRegisterScreen';
 import { DistributorRegisterScreen } from '../screens/auth/DistributorRegisterScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
+import { ErrorScreen } from '../components/common/ErrorScreen';
 
 const Stack = createNativeStackNavigator();
+
+const AuthNotFoundScreen: React.FC<{ navigation: any }> = ({ navigation }) => (
+  <ErrorScreen
+    status={404}
+    onGoBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('UnifiedLogin'))}
+    onReturnDashboard={() => navigation.navigate('UnifiedLogin')}
+  />
+);
 
 export function AuthNavigator() {
   return (
@@ -20,6 +29,7 @@ export function AuthNavigator() {
       <Stack.Screen name="PlantRegister" component={PlantRegisterScreen} />
       <Stack.Screen name="DistributorRegister" component={DistributorRegisterScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      <Stack.Screen name="NotFound" component={AuthNotFoundScreen} />
     </Stack.Navigator>
   );
 }

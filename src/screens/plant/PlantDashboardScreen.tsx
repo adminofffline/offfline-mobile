@@ -72,6 +72,9 @@ import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
 import { AppleCelebrationToast, ToastData, ToastTone } from '../../components/common/AppleCelebrationToast';
+import { TabErrorBoundary } from '../../components/common/TabErrorBoundary';
+import { InlineError, MetricState } from '../../components/common/DataStates';
+import { normalizeApiError } from '../../utils/apiError';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 
 const { width } = Dimensions.get('window');
@@ -857,6 +860,7 @@ export function PlantDashboardScreen({ navigation }: any) {
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'work-orders' | 'settlement-report'>('work-orders');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleTabSelect = useCallback((tabKey: string) => {
     setActiveTab(tabKey as any);
@@ -986,13 +990,26 @@ export function PlantDashboardScreen({ navigation }: any) {
   // ── Load Real Production Data with 0ms Memory Cache & Stale-While-Revalidate ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
+      let primaryError: unknown = null;
       const [scanAuditRes, plantRes, profileRes, todayScansRes] = await Promise.all([
         api.get('/public/scan-audit?limit=50').catch(() => null),
-        plantApi.getRequests(true).catch(() => null),
+        plantApi.getRequests(true).catch((err) => {
+          primaryError = primaryError || err;
+          return null;
+        }),
         plantApi.getProfile(undefined, true).catch(() => null),
         // Whole day's scan log for this plant, so it is complete after the app is reopened.
-        plantApi.getTodayScans(forceRefresh).catch(() => null),
+        plantApi.getTodayScans(forceRefresh).catch((err) => {
+          primaryError = err;
+          return null;
+        }),
       ]);
+
+      if (primaryError && !todayScansRes && !plantRes) {
+        setLoadError(normalizeApiError(primaryError).message);
+      } else {
+        setLoadError(null);
+      }
 
       const p = (profileRes as any)?.data?.profile || (profileRes as any)?.data?.plant;
       if (p) {
@@ -1827,22 +1844,34 @@ export function PlantDashboardScreen({ navigation }: any) {
           />
         }
       >
-        <View style={styles.dashboardContainer}>
-          {/* ── 1. SINGLE PRIMARY STAT CARD: "TODAY'S SCANS" ── */}
-          <View style={styles.singleMasterCard}>
-            <View style={styles.singleStatCardHeader}>
-              <Text style={styles.singleStatMainHeading}>Today's Scans</Text>
-              <View style={styles.singleStatDateBadge}>
-                <Text style={styles.singleStatDateText}>{todayLabel}</Text>
+        <TabErrorBoundary tabName="Plant Dashboard">
+          <View style={styles.dashboardContainer}>
+            {loadError && (
+              <InlineError message={loadError} onRetry={() => loadProductionData(true)} />
+            )}
+
+            {/* ── 1. SINGLE PRIMARY STAT CARD: "TODAY'S SCANS" ── */}
+            <View style={styles.singleMasterCard}>
+              <View style={styles.singleStatCardHeader}>
+                <Text style={styles.singleStatMainHeading}>Today's Scans</Text>
+                <View style={styles.singleStatDateBadge}>
+                  <Text style={styles.singleStatDateText}>{todayLabel}</Text>
+                </View>
+              </View>
+
+              <View style={styles.singleStatNumberBlock}>
+                <MetricState
+                  loading={loading && ledgerRecords.length === 0}
+                  error={ledgerRecords.length === 0 ? loadError : null}
+                  value={
+                    loadError && ledgerRecords.length === 0
+                      ? null
+                      : ledgerRecords.length.toLocaleString('en-IN')
+                  }
+                  valueStyle={styles.singleStatHugeValue}
+                />
               </View>
             </View>
-
-            <View style={styles.singleStatNumberBlock}>
-              <Text style={styles.singleStatHugeValue} numberOfLines={1} adjustsFontSizeToFit>
-                {loading ? '...' : ledgerRecords.length.toLocaleString('en-IN')}
-              </Text>
-            </View>
-          </View>
 
           {/* ── 4. RECENT VERIFIED SCANS FEED ── */}
           <View style={styles.recentScansSection}>
@@ -1904,6 +1933,7 @@ export function PlantDashboardScreen({ navigation }: any) {
             )}
           </View>
         </View>
+        </TabErrorBoundary>
       </ScrollView>
 
       {/* ── Floating Center Scan Orb Bar ── */}

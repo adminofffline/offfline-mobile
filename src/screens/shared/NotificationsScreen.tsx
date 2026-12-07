@@ -15,6 +15,9 @@ import { InAppNotification } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { formatDateShort } from '../../utils/formatters';
 import { NativePressable } from '../../components/common/NativePressable';
+import { ScreenSkeleton } from '../../components/common/SkeletonLoader';
+import { ErrorState, InlineError, EmptyState } from '../../components/common/DataStates';
+import { normalizeApiError } from '../../utils/apiError';
 
 interface NotificationsScreenProps {
   navigation: any;
@@ -22,23 +25,29 @@ interface NotificationsScreenProps {
 
 export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ navigation }) => {
   // 0ms instant cache hydration
-  const cachedNotifs = apiCache.get<any>('notifications_{}')?.data?.notifications || [];
+  const cachedEntry = apiCache.get<any>('notifications_{}');
+  const cachedNotifs = cachedEntry?.data?.notifications || [];
   const [notifications, setNotifications] = useState<InAppNotification[]>(
     Array.isArray(cachedNotifs) ? cachedNotifs : []
   );
   const [filter, setFilter] = useState<'ALL' | 'UNREAD'>('ALL');
+  const [loading, setLoading] = useState(!cachedEntry);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Background non-blocking fetch / revalidation
   const loadNotifications = useCallback(async (forceRefresh = false) => {
     if (forceRefresh) setIsRefreshing(true);
+    setError(null);
     try {
       const res = await notificationsApi.getNotifications({}, forceRefresh);
       const list = res.data?.notifications || [];
       setNotifications(list);
     } catch (e) {
-      console.warn('Failed to load notifications:', e);
+      const norm = normalizeApiError(e);
+      setError(norm.message);
     } finally {
+      setLoading(false);
       setIsRefreshing(false);
     }
   }, []);
@@ -135,56 +144,78 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ naviga
         </View>
 
         {/* Notifications List */}
-        <FlatList
-          data={displayedNotifications}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl refreshing={isRefreshing} onRefresh={() => loadNotifications(true)} />
-          }
-          contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <NativePressable
-              style={[styles.notifCard, !item.is_read && styles.notifCardUnread]}
-              onPress={() => handleMarkRead(item.id)}
-              haptic="selection"
-              scaleActive={0.985}
-            >
-              <View style={styles.notifLeft}>
-                <View
-                  style={[
-                    styles.notifIconCircle,
-                    !item.is_read ? styles.notifIconUnread : styles.notifIconRead,
-                  ]}
-                >
-                  <Bell size={16} color={!item.is_read ? COLORS.distributorAccent : COLORS.slate400} />
-                </View>
-              </View>
+        {error && notifications.length > 0 && (
+          <View style={{ paddingHorizontal: SPACING.lg, paddingTop: SPACING.sm }}>
+            <InlineError message={error} onRetry={() => loadNotifications(true)} />
+          </View>
+        )}
 
-              <View style={styles.notifBody}>
-                <View style={styles.notifHeaderRow}>
-                  <Text style={styles.notifTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.notifTime}>{formatDateShort(item.created_at)}</Text>
-                </View>
-                <Text style={styles.notifMessage}>{item.message}</Text>
-                {item.location_name && (
-                  <View style={styles.notifLocationRow}>
-                    <MapPin size={11} color={COLORS.slate500} />
-                    <Text style={styles.notifLocation}>{item.location_name}</Text>
+        {loading && notifications.length === 0 && !error ? (
+          <ScreenSkeleton count={4} />
+        ) : error && notifications.length === 0 ? (
+          <View style={{ padding: SPACING.lg, flex: 1, justifyContent: 'center' }}>
+            <ErrorState
+              title="Could Not Load Notifications"
+              message={error}
+              onRetry={() => loadNotifications(true)}
+            />
+          </View>
+        ) : (
+          <FlatList
+            data={displayedNotifications}
+            keyExtractor={(item) => item.id}
+            refreshControl={
+              <RefreshControl refreshing={isRefreshing} onRefresh={() => loadNotifications(true)} />
+            }
+            contentContainerStyle={styles.listContent}
+            renderItem={({ item }) => (
+              <NativePressable
+                style={[styles.notifCard, !item.is_read && styles.notifCardUnread]}
+                onPress={() => handleMarkRead(item.id)}
+                haptic="selection"
+                scaleActive={0.985}
+              >
+                <View style={styles.notifLeft}>
+                  <View
+                    style={[
+                      styles.notifIconCircle,
+                      !item.is_read ? styles.notifIconUnread : styles.notifIconRead,
+                    ]}
+                  >
+                    <Bell size={16} color={!item.is_read ? COLORS.distributorAccent : COLORS.slate400} />
                   </View>
-                )}
-              </View>
-            </NativePressable>
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Bell size={36} color={COLORS.slate300} />
-              <Text style={styles.emptyTitle}>No Notifications</Text>
-              <Text style={styles.emptyDesc}>You have no pending alerts or messages.</Text>
-            </View>
-          }
-        />
+                </View>
+
+                <View style={styles.notifBody}>
+                  <View style={styles.notifHeaderRow}>
+                    <Text style={styles.notifTitle} numberOfLines={1}>
+                      {item.title}
+                    </Text>
+                    <Text style={styles.notifTime}>{formatDateShort(item.created_at)}</Text>
+                  </View>
+                  <Text style={styles.notifMessage}>{item.message}</Text>
+                  {item.location_name && (
+                    <View style={styles.notifLocationRow}>
+                      <MapPin size={11} color={COLORS.slate500} />
+                      <Text style={styles.notifLocation}>{item.location_name}</Text>
+                    </View>
+                  )}
+                </View>
+              </NativePressable>
+            )}
+            ListEmptyComponent={
+              <EmptyState
+                title={filter === 'UNREAD' ? 'All Caught Up' : 'No Notifications'}
+                message={
+                  filter === 'UNREAD'
+                    ? 'You have no unread notifications.'
+                    : 'You have no pending alerts or messages.'
+                }
+                icon={<Bell size={28} color={COLORS.slate400} />}
+              />
+            }
+          />
+        )}
       </View>
     </SafeAreaView>
   );

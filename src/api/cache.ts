@@ -12,6 +12,7 @@ interface CacheEntry<T = any> {
 class ApiCacheService {
   private cache: Map<string, CacheEntry> = new Map();
   private inFlightRequests: Map<string, Promise<any>> = new Map();
+  private sessionEpoch = 0;
 
   /**
    * Default TTL: 30 seconds for dashboard data
@@ -64,9 +65,13 @@ class ApiCacheService {
       return existing as Promise<T>;
     }
 
+    const startEpoch = this.sessionEpoch;
     const promise = (async () => {
       try {
         const result = await fetcher();
+        if (this.sessionEpoch !== startEpoch) {
+          throw new Error('SESSION_CHANGED');
+        }
         this.set(key, result);
         return result;
       } finally {
@@ -122,6 +127,7 @@ class ApiCacheService {
    * Clear entire cache
    */
   clear(): void {
+    this.sessionEpoch += 1;
     this.cache.clear();
     this.inFlightRequests.clear();
   }

@@ -3,6 +3,7 @@ import { User, UserRole } from '../types';
 import { SecureStorage } from '../utils/secureStorage';
 import { authApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
+import apiCache from '../api/cache';
 
 interface AuthContextType {
   user: User | null;
@@ -43,6 +44,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await authApi.logout().catch(() => {});
     } catch (e) {}
     await SecureStorage.clearSession();
+    apiCache.clear();
     setUser(null);
     setToken(null);
     setRole(null);

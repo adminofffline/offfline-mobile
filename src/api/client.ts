@@ -2,6 +2,7 @@ import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { CONFIG } from '../constants/config';
 import { SecureStorage } from '../utils/secureStorage';
 import { deviceHeaders } from '../utils/deviceContext';
+import { normalizeApiError } from '../utils/apiError';
 
 export const api = axios.create({
   baseURL: CONFIG.API_BASE_URL,
@@ -117,6 +118,8 @@ api.interceptors.response.use(
       }
     }
 
+    (error as AxiosError & { normalizedError?: ReturnType<typeof normalizeApiError> }).normalizedError =
+      normalizeApiError(error);
     return Promise.reject(error);
   }
 );

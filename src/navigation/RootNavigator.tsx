@@ -6,6 +6,8 @@ import { AuthNavigator } from './AuthNavigator';
 import { PlantNavigator } from './PlantNavigator';
 import { DistributorNavigator } from './DistributorNavigator';
 import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens/auth/StatusScreens';
+import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
+import { ErrorScreen } from '../components/common/ErrorScreen';
 import { COLORS, SPACING, TYPOGRAPHY } from '../constants/theme';
 
 const O_MARK = require('../../assets/branding/offfline-o-mark.png');
@@ -21,7 +23,7 @@ function LoadingScreen() {
 }
 
 export function RootNavigator() {
-  const { user, token, role, loading } = useAuth();
+  const { user, token, role, loading, signOut } = useAuth();
 
   if (loading) {
     return <LoadingScreen />;
@@ -29,17 +31,25 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer>
-      {!token || !user ? (
-        <AuthNavigator />
-      ) : (user.status === 'Pending' || user.status === 'Pending Approval') ? (
-        <WaitingForApprovalScreen />
-      ) : user.status === 'Rejected' ? (
-        <RegistrationRejectedScreen />
-      ) : role === 'DISTRIBUTOR' ? (
-        <DistributorNavigator />
-      ) : (
-        <PlantNavigator />
-      )}
+      <AppErrorBoundary screenName="RootNavigation">
+        {!token || !user ? (
+          <AuthNavigator />
+        ) : user.status === 'Pending' || user.status === 'Pending Approval' ? (
+          <WaitingForApprovalScreen />
+        ) : user.status === 'Rejected' ? (
+          <RegistrationRejectedScreen />
+        ) : role === 'DISTRIBUTOR' ? (
+          <DistributorNavigator />
+        ) : role === 'WATER_PLANT' ? (
+          <PlantNavigator />
+        ) : (
+          <ErrorScreen
+            status={403}
+            message="This mobile app is exclusively for Water Plant and Distributor operations."
+            onReturnDashboard={signOut}
+          />
+        )}
+      </AppErrorBoundary>
     </NavigationContainer>
   );
 }
