@@ -66,7 +66,7 @@ export interface AuthSession {
   user: User;
 }
 
-export interface PlantBottlingOrder {
+export interface WaterPlantBottlingOrder {
   id: string;
   campaign: string;
   brand: string;
@@ -107,7 +107,7 @@ export interface PlantBottlingOrder {
   };
 }
 
-export interface PlantBatchItem {
+export interface WaterPlantBatchItem {
   _id?: string;
   id?: string;
   title: string;
@@ -115,7 +115,7 @@ export interface PlantBatchItem {
   target_sticker_count?: number;
 }
 
-export interface PlantDailyOutputEntry {
+export interface WaterPlantDailyOutputEntry {
   id: string;
   date: string;
   cans_filled: number;

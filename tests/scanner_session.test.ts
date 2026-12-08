@@ -20,7 +20,7 @@ const read = (p: string) => fs.readFileSync(path.resolve(process.cwd(), p), 'utf
 const modal = read('src/components/DashboardQRScannerModal.tsx');
 const ctx = read('src/context/LocationContext.tsx');
 const screens = {
-  plant: read('src/screens/plant/PlantDashboardScreen.tsx'),
+  plant: read('src/screens/water-plant/WaterPlantDashboardScreen.tsx'),
   distributor: read('src/screens/distributor/DistributorDashboardScreen.tsx'),
 };
 const handlerOf = (src: string) => {

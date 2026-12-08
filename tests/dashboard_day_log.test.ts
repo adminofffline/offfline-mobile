@@ -6,14 +6,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const plantApi = fs.readFileSync('src/api/plant.ts', 'utf8');
-const plant = fs.readFileSync('src/screens/plant/PlantDashboardScreen.tsx', 'utf8');
+const scansApi = fs.readFileSync('src/api/scans.ts', 'utf8');
+const plant = fs.readFileSync('src/screens/water-plant/WaterPlantDashboardScreen.tsx', 'utf8');
 const dist = fs.readFileSync('src/screens/distributor/DistributorDashboardScreen.tsx', 'utf8');
 
 test('plant log is loaded from the whole-day endpoint, public feed only as fallback', () => {
-  assert.match(plantApi, /api\.get\('\/plant\/qr\/scans\/today'\)/);
-  assert.match(plantApi, /plant_today_scans\|public_scan_audit/, 'a new scan refreshes the day log');
-  assert.match(plant, /plantApi\.getTodayScans\(forceRefresh\)/);
+  assert.match(scansApi, /api\.get\('\/scans', \{ params \}\)/);
+  assert.match(scansApi, /\^scans/, 'a new scan refreshes the day log');
+  assert.match(plant, /scansApi\.list\(\{ today_only: true \}, forceRefresh\)/);
   assert.match(plant, /const logScans = todayScans \?\? allScans;/);
   assert.match(plant, /const sortedScans = \[\.\.\.logScans\]/);
   assert.doesNotMatch(plant, /127\.0\.0\.1 \(Local Node\)'\),\s*settlementStatus: 'SETTLED',\s*\};\s*\}\);\s*realScanRecords/, 'no invented IP on server rows');
@@ -25,7 +25,7 @@ test('a just-scanned can uses the same key as the server log (no duplicate row)'
 });
 
 test("distributor log = today's deliveries; masked public feed only as fallback", () => {
-  assert.match(dist, /distributorApi\.getScans\(\{ today_only: true \}, forceRefresh\)/);
+  assert.match(dist, /scansApi\.list\(\{ today_only: true \}, forceRefresh\)/);
   assert.match(dist, /if \(!distRes\?\.data\?\.success && Array\.isArray\(auditScans\)/);
 });
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { UnifiedLoginScreen } from '../screens/auth/UnifiedLoginScreen';
-import { PlantRegisterScreen } from '../screens/auth/PlantRegisterScreen';
+import { WaterPlantRegisterScreen } from '../screens/auth/WaterPlantRegisterScreen';
 import { DistributorRegisterScreen } from '../screens/auth/DistributorRegisterScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { ErrorScreen } from '../components/common/ErrorScreen';
@@ -26,7 +26,7 @@ export function AuthNavigator() {
       }}
     >
       <Stack.Screen name="UnifiedLogin" component={UnifiedLoginScreen} />
-      <Stack.Screen name="PlantRegister" component={PlantRegisterScreen} />
+      <Stack.Screen name="WaterPlantRegister" component={WaterPlantRegisterScreen} />
       <Stack.Screen name="DistributorRegister" component={DistributorRegisterScreen} />
       <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
       <Stack.Screen name="NotFound" component={AuthNotFoundScreen} />

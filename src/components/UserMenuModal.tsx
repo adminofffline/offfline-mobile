@@ -43,7 +43,7 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
   onOpenProfile,
 }) => {
   const { user, role, signOut } = useAuth();
-  const isPlant = role === 'WATER_PLANT';
+  const isWaterPlant = role === 'WATER_PLANT';
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -106,24 +106,24 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
               <View style={styles.menuContainer}>
                 {/* Header User Details */}
                 <View style={styles.menuHeader}>
-                  <View style={[styles.roleAvatar, isPlant ? styles.plantRoleBg : styles.distributorRoleBg]}>
-                    {isPlant ? (
-                      <Factory size={20} color={COLORS.plantAccent} />
+                  <View style={[styles.roleAvatar, isWaterPlant ? styles.waterPlantRoleBg : styles.distributorRoleBg]}>
+                    {isWaterPlant ? (
+                      <Factory size={20} color={COLORS.waterPlantAccent} />
                     ) : (
                       <Truck size={20} color={COLORS.distributorAccent} />
                     )}
                   </View>
                   <View style={styles.userInfo}>
                     <Text style={styles.userNameText} numberOfLines={1}>
-                      {user?.fullName || user?.plantName || user?.companyName || 'Operator'}
+                      {user?.fullName || user?.plantName || user?.companyName || ''}
                     </Text>
                     <Text style={styles.userEmailText} numberOfLines={1}>
-                      {user?.email || user?.phone || 'Verified Operator'}
+                      {user?.email || user?.phone || ''}
                     </Text>
                     <View style={styles.roleTag}>
-                      <ShieldCheck size={11} color={isPlant ? COLORS.plantAccent : COLORS.distributorAccent} />
-                      <Text style={[styles.roleTagText, { color: isPlant ? COLORS.plantAccent : COLORS.distributorAccent }]}>
-                        {isPlant ? 'WATER PLANT OPERATOR' : 'DISTRIBUTOR OPERATOR'}
+                      <ShieldCheck size={11} color={isWaterPlant ? COLORS.waterPlantAccent : COLORS.distributorAccent} />
+                      <Text style={[styles.roleTagText, { color: isWaterPlant ? COLORS.waterPlantAccent : COLORS.distributorAccent }]}>
+                        {isWaterPlant ? 'WATER PLANT OPERATOR' : 'DISTRIBUTOR OPERATOR'}
                       </Text>
                     </View>
                   </View>
@@ -154,10 +154,10 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
                       </View>
                       <View style={styles.menuItemTextContainer}>
                         <Text style={styles.menuItemTitle}>
-                          {isPlant ? 'Plant Facility & License' : 'Distributor Profile'}
+                          {isWaterPlant ? 'Water Plant Facility & License' : 'Distributor Profile'}
                         </Text>
                         <Text style={styles.menuItemSubtitle}>
-                          {isPlant ? 'ISI certificates & bottling specs' : 'Warehouse & tax details'}
+                          {isWaterPlant ? 'ISI certificates & bottling specs' : 'Warehouse & tax details'}
                         </Text>
                       </View>
                     </NativePressable>
@@ -341,10 +341,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: SPACING.md,
   },
-  plantRoleBg: {
-    backgroundColor: COLORS.plantBg,
+  waterPlantRoleBg: {
+    backgroundColor: COLORS.waterPlantBg,
     borderWidth: 1,
-    borderColor: COLORS.plantBorder,
+    borderColor: COLORS.waterPlantBorder,
   },
   distributorRoleBg: {
     backgroundColor: COLORS.distributorBg,

@@ -33,10 +33,9 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { plantApi } from '../../api/plant';
-import { distributorApi } from '../../api/distributor';
+import { scansApi } from '../../api/scans';
 import { SoundService } from '../../utils/soundService';
-import { extractCleanQrId } from '../../utils/locationProfiles';
+import { extractCleanQrId } from '../../utils/qrCode';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { CONFIG } from '../../constants/config';
 import { ScanResultModal, ScanResultData } from '../../components/ScanResultModal';
@@ -58,7 +57,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 }) => {
   const { user, role } = useAuth();
   const { location, getCurrentPosition } = useLocation();
-  const isPlant = role === 'WATER_PLANT';
+  const isWaterPlant = role === 'WATER_PLANT';
 
   const [cameraPosition, setCameraPosition] = useState<'back' | 'front'>('back');
   const device = useCameraDevice(cameraPosition);
@@ -147,9 +146,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         message: 'This bottle was already registered in the session.',
         qrId: cleanCode,
         canId: cleanCode.startsWith('CAN-') ? cleanCode : `CAN-${cleanCode.slice(-6).toUpperCase()}`,
-        campaignTitle: campaignTitle || (isPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
+        campaignTitle: campaignTitle || (isWaterPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
         locationName: user?.city || '',
-        scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+        scanType: isWaterPlant ? 'PLANT' : 'DISTRIBUTOR',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       });
       return;
@@ -188,13 +187,13 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         message: 'Real-time GPS coordinates are required to verify physical scanning. Please enable location permissions.',
         qrId: qrPayload,
         canId: qrPayload,
-        campaignTitle: campaignTitle || 'Verification',
-        plantName: user?.plantName || user?.fullName || 'Facility',
-        distributorName: user?.companyName || user?.fullName || 'Hub',
+        campaignTitle: campaignTitle || '',
+        plantName: user?.plantName || user?.fullName || '',
+        distributorName: user?.companyName || user?.fullName || '',
         locationName: 'GPS Missing',
         payoutAmount: 0,
         currentCount: scannedSessionCount,
-        scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+        scanType: isWaterPlant ? 'PLANT' : 'DISTRIBUTOR',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
       return;
@@ -212,13 +211,13 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         message: `GPS accuracy is insufficient (±${Math.round(activeCoords.accuracy)}m). High-accuracy satellite lock (≤ 200m) is required.`,
         qrId: qrPayload,
         canId: qrPayload,
-        campaignTitle: campaignTitle || 'Verification',
-        plantName: user?.plantName || user?.fullName || 'Facility',
-        distributorName: user?.companyName || user?.fullName || 'Hub',
+        campaignTitle: campaignTitle || '',
+        plantName: user?.plantName || user?.fullName || '',
+        distributorName: user?.companyName || user?.fullName || '',
         locationName: 'Poor GPS Accuracy',
         payoutAmount: 0,
         currentCount: scannedSessionCount,
-        scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+        scanType: isWaterPlant ? 'PLANT' : 'DISTRIBUTOR',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
       return;
@@ -236,17 +235,17 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
     setScanResultData({
       status: 'SUCCESS',
-      title: isPlant ? 'Can QR Verified & Bottled' : 'Delivery QR Verified',
+      title: isWaterPlant ? 'Can QR Verified & Bottled' : 'Delivery QR Verified',
       message: 'Scan verified & recorded to live ledger.',
       qrId: qrPayload,
       canId: qrPayload.startsWith('CAN-') ? qrPayload : `CAN-${qrPayload.slice(-6).toUpperCase()}`,
-      campaignTitle: campaignTitle || (isPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
-      plantName: user?.plantName || user?.fullName || 'Water Plant Facility',
-      distributorName: user?.companyName || user?.fullName || 'Distributor Logistics Hub',
+      campaignTitle: campaignTitle || (isWaterPlant ? 'Live Plant Allocation' : 'Live Delivery Batch'),
+      plantName: user?.plantName || user?.fullName || '',
+      distributorName: user?.companyName || user?.fullName || '',
       locationName: user?.city || '',
-      payoutAmount: (isPlant ? CONFIG.PLANT_RATE_PER_CAN : CONFIG.DISTRIBUTOR_RATE_PER_CAN) ?? undefined,
+      payoutAmount: (isWaterPlant ? CONFIG.PLANT_RATE_PER_CAN : CONFIG.DISTRIBUTOR_RATE_PER_CAN) ?? undefined,
       currentCount: scannedSessionCount + 1,
-      scanType: isPlant ? 'PLANT' : 'DISTRIBUTOR',
+      scanType: isWaterPlant ? 'PLANT' : 'DISTRIBUTOR',
       timestamp: nowTimeStr,
     });
 
@@ -256,12 +255,12 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
     // 2. Background non-blocking network verification with authenticated GPS
     try {
-      if (isPlant) {
-        const res = await plantApi.scanQr({
+      if (isWaterPlant) {
+        const res = await scansApi.create({
           qr_id: qrPayload,
           campaign_id: campaignId,
           plant_id: user?._id || (user as any)?.plant_profile?.plant_id,
-          plant_name: user?.plantName || user?.fullName || 'Water Plant',
+          plant_name: user?.plantName || user?.fullName || '',
           location_name: user?.city || undefined,
           latitude: activeCoords.latitude,
           longitude: activeCoords.longitude,
@@ -287,7 +286,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
           }
         }
       } else {
-        const res = await distributorApi.scanQr({
+        const res = await scansApi.create({
           qr_id: qrPayload,
           campaign_id: campaignId,
           latitude: activeCoords.latitude,
@@ -300,7 +299,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
               ...prev,
               status: 'DUPLICATE',
               title: 'Already Scanned',
-              message: res.data.message || 'This QR has already been delivered.',
+              message: res.data.message || '',
             } : null));
           } else {
             setScanResultData((prev) => (prev ? {
@@ -318,36 +317,13 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
       const errMsg =
         err?.response?.data?.message ||
         err?.message ||
-        (isPlant ? 'Plant bottling scan failed.' : 'Distribution delivery scan failed.');
+        (isWaterPlant ? 'Plant bottling scan failed.' : 'Distribution delivery scan failed.');
       setScanResultData((prev) => (prev ? {
         ...prev,
         status: 'ERROR',
         title: 'Scan Failed',
         message: errMsg,
       } : null));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleSimulateBulk = async (count: number) => {
-    if (!campaignId && !isPlant) return;
-    setIsSubmitting(true);
-    try {
-      if (isPlant) {
-        await plantApi.bulkSimulateScans(campaignId || 'DEFAULT_CAMPAIGN', count);
-      } else {
-        await distributorApi.bulkSimulateScans(campaignId || 'DEFAULT_CAMPAIGN', count);
-      }
-      SoundService.playFeedback('SUCCESS');
-      setScannedSessionCount((prev) => prev + count);
-      setHudStatus({
-        type: 'SUCCESS',
-        message: `Simulated +${count} cans logged!`,
-      });
-      if (onScanSuccess) onScanSuccess({ count });
-    } catch (e) {
-      setHudStatus({ type: 'ERROR', message: 'Bulk simulation failed' });
     } finally {
       setIsSubmitting(false);
     }
@@ -366,7 +342,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
           <View style={styles.topTitleBox}>
             <Text style={styles.topTitleText} numberOfLines={1}>
-              {campaignTitle || (isPlant ? 'Water Plant Bottling Terminal' : 'Distributor Delivery Terminal')}
+              {campaignTitle || (isWaterPlant ? 'Water Plant Bottling Terminal' : 'Distributor Delivery Terminal')}
             </Text>
             <View style={styles.gpsRow}>
               <Navigation size={10} color={COLORS.success} />
@@ -483,22 +459,6 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
               </Text>
             </View>
 
-            <View style={styles.rateBoostersRow}>
-              <TouchableOpacity
-                style={styles.boostBtn}
-                onPress={() => handleSimulateBulk(100)}
-                disabled={isSubmitting}
-              >
-                <Text style={styles.boostBtnText}>+100</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.boostBtn}
-                onPress={() => handleSimulateBulk(500)}
-                disabled={isSubmitting}
-              >
-                <Text style={styles.boostBtnText}>+500</Text>
-              </TouchableOpacity>
-            </View>
           </View>
 
           {/* Bottom Controls Bar */}
@@ -892,7 +852,7 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   manualSubmitBtn: {
-    backgroundColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm,
     borderRadius: RADIUS.md,

@@ -18,19 +18,19 @@ import {
   CheckCircle2,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
-import { plantApi } from '../../api/plant';
+import { waterPlantApi } from '../../api/waterPlant';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
-interface PlantProfileModalProps {
+interface WaterPlantProfileModalProps {
   visible: boolean;
   onClose: () => void;
 }
 
-export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, onClose }) => {
+export const WaterPlantProfileModal: React.FC<WaterPlantProfileModalProps> = ({ visible, onClose }) => {
   const { user, updateProfile } = useAuth();
 
   const [plantName, setPlantName] = useState(
@@ -71,7 +71,7 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
       });
 
       if (Number.isFinite(parsedCapacity) && parsedCapacity > 0) {
-        await plantApi.saveCapacity({
+        await waterPlantApi.saveCapacity({
           min_capacity: user?.plant_profile?.min_capacity ?? 0,
           max_capacity: parsedCapacity,
           has_inhouse_printer: hasInhousePrinter,
@@ -99,10 +99,10 @@ export const PlantProfileModal: React.FC<PlantProfileModalProps> = ({ visible, o
           <View style={styles.modalHeader}>
             <View style={styles.headerLeft}>
               <View style={styles.iconCircle}>
-                <Factory size={20} color={COLORS.plantAccent} />
+                <Factory size={20} color={COLORS.waterPlantAccent} />
               </View>
               <View>
-                <Text style={styles.headerTitle}>Plant Facility & Licensing</Text>
+                <Text style={styles.headerTitle}>Water Plant Facility & Licensing</Text>
                 <Text style={styles.headerSubtitle}>ISI Certification and daily output specs</Text>
               </View>
             </View>
@@ -252,7 +252,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: RADIUS.md,
-    backgroundColor: COLORS.plantBg,
+    backgroundColor: COLORS.waterPlantBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -396,8 +396,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxActive: {
-    backgroundColor: COLORS.plantAccent,
-    borderColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
+    borderColor: COLORS.waterPlantAccent,
   },
   checkboxLabel: {
     ...TYPOGRAPHY.xs,
@@ -428,4 +428,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default PlantProfileModal;
+export default WaterPlantProfileModal;

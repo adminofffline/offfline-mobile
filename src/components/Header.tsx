@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bell, MapPin, ShieldCheck, Factory, Truck } from 'lucide-react-native';
+import { useCounters } from '../context/BootstrapContext';
 import { useAuth } from '../context/AuthContext';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../constants/theme';
 
@@ -18,17 +19,20 @@ export const Header: React.FC<HeaderProps> = ({
   subtitle,
   onOpenNotifications,
   onOpenUserMenu,
-  unreadNotificationsCount = 0,
+  unreadNotificationsCount,
 }) => {
+  // The unread badge comes from the bootstrap counters unless a caller passes its own number.
+  const { notificationsUnread } = useCounters();
+  const unreadCount = unreadNotificationsCount ?? notificationsUnread;
   const insets = useSafeAreaInsets();
   const { user, role } = useAuth();
-  const isPlant = role === 'WATER_PLANT';
+  const isWaterPlant = role === 'WATER_PLANT';
 
-  const defaultTitle = isPlant
-    ? (user?.plantName || user?.companyName || user?.fullName || 'Water Bottling Plant')
-    : (user?.companyName || user?.organization || user?.fullName || 'South Beverages Logistics');
+  const defaultTitle = isWaterPlant
+    ? (user?.plantName || user?.companyName || user?.fullName || '')
+    : (user?.companyName || user?.organization || user?.fullName || '');
 
-  const defaultSubtitle = isPlant
+  const defaultSubtitle = isWaterPlant
     ? (user?.isiNumber ? `ISI: ${user.isiNumber}` : 'ISI Certified Water Facility')
     : 'Verified Water Distributor';
 
@@ -37,9 +41,9 @@ export const Header: React.FC<HeaderProps> = ({
       <View style={styles.contentRow}>
         {/* Left: Role Icon & Title */}
         <View style={styles.titleGroup}>
-          <View style={[styles.roleBadge, isPlant ? styles.plantBadge : styles.distributorBadge]}>
-            {isPlant ? (
-              <Factory size={16} color={COLORS.plantAccent} />
+          <View style={[styles.roleBadge, isWaterPlant ? styles.waterPlantBadge : styles.distributorBadge]}>
+            {isWaterPlant ? (
+              <Factory size={16} color={COLORS.waterPlantAccent} />
             ) : (
               <Truck size={16} color={COLORS.distributorAccent} />
             )}
@@ -69,7 +73,7 @@ export const Header: React.FC<HeaderProps> = ({
               activeOpacity={0.7}
             >
               <Bell size={18} color={COLORS.slate700} />
-              {unreadNotificationsCount > 0 && (
+              {unreadCount > 0 && (
                 <View style={styles.unreadBadge}>
                   <Text style={styles.unreadBadgeText}>
                     {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
@@ -87,7 +91,7 @@ export const Header: React.FC<HeaderProps> = ({
             {user?.avatar || user?.logoUrl ? (
               <Image source={{ uri: user.avatar || user.logoUrl }} style={styles.avatarImg} />
             ) : (
-              <View style={[styles.avatarPlaceholder, isPlant ? styles.plantAvatar : styles.distributorAvatar]}>
+              <View style={[styles.avatarPlaceholder, isWaterPlant ? styles.waterPlantAvatar : styles.distributorAvatar]}>
                 <Text style={styles.avatarText}>
                   {(user?.fullName || user?.plantName || user?.companyName || 'W').substring(0, 2).toUpperCase()}
                 </Text>
@@ -128,10 +132,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: SPACING.sm,
   },
-  plantBadge: {
-    backgroundColor: COLORS.plantBg,
+  waterPlantBadge: {
+    backgroundColor: COLORS.waterPlantBg,
     borderWidth: 1,
-    borderColor: COLORS.plantBorder,
+    borderColor: COLORS.waterPlantBorder,
   },
   distributorBadge: {
     backgroundColor: COLORS.distributorBg,
@@ -211,10 +215,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  plantAvatar: {
-    backgroundColor: COLORS.plantBg,
+  waterPlantAvatar: {
+    backgroundColor: COLORS.waterPlantBg,
     borderWidth: 1,
-    borderColor: COLORS.plantBorder,
+    borderColor: COLORS.waterPlantBorder,
   },
   distributorAvatar: {
     backgroundColor: COLORS.distributorBg,

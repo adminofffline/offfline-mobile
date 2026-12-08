@@ -104,7 +104,7 @@ export const CanDetailModal: React.FC<CanDetailModalProps> = ({
                 <View style={styles.gridCol}>
                   <Text style={styles.gridLabel}>Bottling Plant</Text>
                   <Text style={styles.gridValue}>
-                    {scan.plantName || (scan as any).plant_name || 'Certified Bottling Facility'}
+                    {scan.plantName || (scan as any).plant_name || ''}
                   </Text>
                 </View>
                 <View style={styles.gridCol}>

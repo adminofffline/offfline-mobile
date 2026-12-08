@@ -1,17 +1,9 @@
 /**
- * Strict GPS resolver: Does NOT fabricate synthetic coordinates.
- * Returns null so callers must rely on genuine device GPS hardware.
- */
-export function resolveLocationGps(_locationStr?: string): null {
-  return null;
-}
-
-/**
  * Universal QR code cleaner & identifier extractor.
  * Matches web extractCleanQrId and backend controller parser.
  * Handles:
  *  - URL-encoded strings
- *  - Full URLs (e.g., https://offfline.in/q/WA-TEST-001, /qr/CAN-1234, /track/...)
+ *  - Full URLs (e.g., a scan URL ending in /<id>)
  *  - Query parameters (e.g., ?qr_token=..., ?qr_id=..., ?code=...)
  *  - Batch CSV rows (e.g., "campId,orderId,batchId,plantId,serial,WA-TOKEN,url")
  *  - Raw codes (e.g., WA-123456, CAN-600001-99999)
@@ -60,18 +52,6 @@ export function extractCleanQrId(raw: string): string {
   }
 
   return trimmed.split('?')[0].split('#')[0].replace(/^[/#?]+/, '').replace(/[/#?]+$/, '').trim();
-}
-
-/**
- * Universal canonical QR URL generator.
- * Single source of truth for can QR representations across all dashboards.
- * Maps any input (raw ID, partial URL, token, full URL) to the canonical URL format:
- * https://offfline.in/q/<cleanId>
- */
-export function toCanonicalQrUrl(raw: string): string {
-  const cleanId = extractCleanQrId(raw);
-  if (!cleanId) return '';
-  return `https://offfline.in/q/${cleanId}`;
 }
 
 /**

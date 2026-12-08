@@ -20,27 +20,30 @@ import {
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
-import { plantApi } from '../../api/plant';
+import { profileApi } from '../../api/profile';
+import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { campaignsApi } from '../../api/campaigns';
+import { waterPlantApi } from '../../api/waterPlant';
 import apiCache from '../../api/cache';
-import { PlantBatchItem } from '../../types';
+import { WaterPlantBatchItem } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Header } from '../../components/Header';
 import { UserMenuModal } from '../../components/UserMenuModal';
-import { PlantProfileModal } from './PlantProfileModal';
+import { WaterPlantProfileModal } from './WaterPlantProfileModal';
 import { NativePressable } from '../../components/common/NativePressable';
 import { ScreenSkeleton } from '../../components/common/SkeletonLoader';
 import { ErrorState, InlineError, EmptyState } from '../../components/common/DataStates';
 import { normalizeApiError } from '../../utils/apiError';
 
-export const PlantBatchesScreen: React.FC = () => {
+export const WaterPlantBatchesScreen: React.FC = () => {
   const { user } = useAuth();
   
   // Instant 0ms hydration from cache
-  const cachedBatchesEntry = apiCache.get<any>('manufacturer_batches');
-  const cachedBatches = cachedBatchesEntry?.data?.batches || [];
+  const cachedBatchesEntry = apiCache.get<any>('campaigns');
+  const cachedBatches = cachedBatchesEntry?.data?.campaigns || [];
 
-  const [batches, setBatches] = useState<PlantBatchItem[]>(cachedBatches);
+  const [batches, setBatches] = useState<WaterPlantBatchItem[]>(cachedBatches);
   const [loading, setLoading] = useState(!cachedBatchesEntry);
   const [error, setError] = useState<string | null>(null);
   const [savingCapacity, setSavingCapacity] = useState(false);
@@ -60,16 +63,20 @@ export const PlantBatchesScreen: React.FC = () => {
     }
     setError(null);
     try {
-      const profRes = await plantApi.getProfile(user?._id, forceRefresh).catch(() => null);
-      if (profRes?.data?.profile?.plant_profile) {
-        const p = profRes.data.profile.plant_profile;
+      // Profile and campaigns come from /bootstrap on first render; API calls are for refresh only.
+      const seededProfile = forceRefresh ? undefined : getBootstrapDashboardKey<any>('profile');
+      const profRes = seededProfile
+        ? { data: { profile: seededProfile } }
+        : await profileApi.get(user?._id, forceRefresh).catch(() => null);
+      const p = (profRes as any)?.data?.profile?.plant_profile || (profRes as any)?.data?.profile;
+      if (p && (p.min_capacity != null || p.max_capacity != null || p.has_inhouse_printer != null)) {
         if (p.min_capacity != null) setMinCapacity(String(p.min_capacity));
         if (p.max_capacity != null) setMaxCapacity(String(p.max_capacity));
         setHasInhousePrinter(Boolean(p.has_inhouse_printer));
       }
 
-      const res = await plantApi.getBatches(forceRefresh);
-      const list = res?.data?.batches || [];
+      const seededCampaigns = forceRefresh ? undefined : getBootstrapDashboardKey<any[]>('campaigns');
+      const list = Array.isArray(seededCampaigns) ? seededCampaigns : (await campaignsApi.list(forceRefresh))?.data?.campaigns || [];
       setBatches(list);
     } catch (e) {
       const norm = normalizeApiError(e);
@@ -94,7 +101,7 @@ export const PlantBatchesScreen: React.FC = () => {
     setCapacityMessage(null);
     setCapacityError(null);
     try {
-      await plantApi.saveCapacity({
+      await waterPlantApi.saveCapacity({
         min_capacity: minVal,
         max_capacity: maxVal,
         has_inhouse_printer: hasInhousePrinter,
@@ -154,7 +161,7 @@ export const PlantBatchesScreen: React.FC = () => {
             {/* Capacity Card */}
             <View style={styles.card}>
               <View style={styles.cardTitleRow}>
-                <Factory size={18} color={COLORS.plantAccent} />
+                <Factory size={18} color={COLORS.waterPlantAccent} />
                 <Text style={styles.cardTitle}>Plant Capacity & Labeling Specs</Text>
               </View>
 
@@ -213,7 +220,7 @@ export const PlantBatchesScreen: React.FC = () => {
             </View>
 
             <View style={styles.sectionDivider}>
-              <Package size={16} color={COLORS.plantAccent} />
+              <Package size={16} color={COLORS.waterPlantAccent} />
               <Text style={styles.sectionDividerTitle}>Active Assigned Campaigns</Text>
             </View>
           </View>
@@ -225,7 +232,7 @@ export const PlantBatchesScreen: React.FC = () => {
                 {item.title}
               </Text>
               <Text style={styles.batchSub}>
-                ID: {item.id || item._id} &bull; Target: {(item.target_sticker_count || 1000).toLocaleString()} Cans
+                ID: {item.id || item._id} &bull; Target: {(item.target_sticker_count || 0).toLocaleString()} Cans
               </Text>
             </View>
             <StatusBadge status={item.status} size="sm" />
@@ -250,7 +257,7 @@ export const PlantBatchesScreen: React.FC = () => {
       )}
 
       {showProfileModal && (
-        <PlantProfileModal
+        <WaterPlantProfileModal
           visible={true}
           onClose={() => setShowProfileModal(false)}
         />
@@ -350,8 +357,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxActive: {
-    backgroundColor: COLORS.plantAccent,
-    borderColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
+    borderColor: COLORS.waterPlantAccent,
   },
   checkboxLabel: {
     ...TYPOGRAPHY.xs,
@@ -431,4 +438,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default PlantBatchesScreen;
+export default WaterPlantBatchesScreen;

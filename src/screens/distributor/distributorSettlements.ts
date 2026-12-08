@@ -55,8 +55,8 @@ export function readDistributorSettlements(rows: unknown): DistributorSettlement
 
     settlements.set(id, {
       id,
-      campaignTitle: String(entry.campaignTitle || entry.campaign_title || entry.campaign_name || 'Distributor Batch'),
-      brandName: String(entry.payee_name || entry.payeeName || entry.entityName || entry.brand_name || 'Logistics Partner'),
+      campaignTitle: String(entry.campaignTitle || entry.campaign_title || entry.campaign_name || ''),
+      brandName: String(entry.payee_name || entry.payeeName || entry.entityName || entry.brand_name || ''),
       netAmount: readAmount(entry.net_amount ?? entry.netAmount ?? entry.netPayout),
       deliveryDate: hasDate
         ? formatDate(date)

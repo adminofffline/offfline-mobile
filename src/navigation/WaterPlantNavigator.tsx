@@ -1,16 +1,16 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { PlantDashboardScreen } from '../screens/plant/PlantDashboardScreen';
+import { WaterPlantDashboardScreen } from '../screens/water-plant/WaterPlantDashboardScreen';
 import { NotificationsScreen } from '../screens/shared/NotificationsScreen';
 import { ErrorScreen } from '../components/common/ErrorScreen';
 import { TabErrorBoundary } from '../components/common/TabErrorBoundary';
 
 const Stack = createNativeStackNavigator();
 
-function WrappedPlantDashboard(props: any) {
+function WrappedWaterPlantDashboard(props: any) {
   return (
     <TabErrorBoundary tabName="Plant Dashboard">
-      <PlantDashboardScreen {...props} />
+      <WaterPlantDashboardScreen {...props} />
     </TabErrorBoundary>
   );
 }
@@ -23,22 +23,22 @@ function WrappedNotifications(props: any) {
   );
 }
 
-const PlantNotFoundScreen: React.FC<{ navigation: any }> = ({ navigation }) => (
+const WaterPlantNotFoundScreen: React.FC<{ navigation: any }> = ({ navigation }) => (
   <ErrorScreen
     status={404}
-    onGoBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('PlantMain'))}
-    onReturnDashboard={() => navigation.navigate('PlantMain')}
+    onGoBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('WaterPlantMain'))}
+    onReturnDashboard={() => navigation.navigate('WaterPlantMain')}
   />
 );
 
-export function PlantNavigator() {
+export function WaterPlantNavigator() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="PlantMain" component={WrappedPlantDashboard} />
+      <Stack.Screen name="WaterPlantMain" component={WrappedWaterPlantDashboard} />
       <Stack.Screen name="Notifications" component={WrappedNotifications} />
-      <Stack.Screen name="NotFound" component={PlantNotFoundScreen} />
+      <Stack.Screen name="NotFound" component={WaterPlantNotFoundScreen} />
     </Stack.Navigator>
   );
 }
 
-export default PlantNavigator;
+export default WaterPlantNavigator;

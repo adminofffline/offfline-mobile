@@ -40,7 +40,7 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
 import { useLocation } from '../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl, isValidQrId } from '../utils/locationProfiles';
+import { extractCleanQrId, isValidQrId } from '../utils/qrCode';
 import { createScanFrameGate, getMaxConcurrentScans } from '../utils/scanFrameGate';
 
 const { width } = Dimensions.get('window');
@@ -80,26 +80,24 @@ export interface DashboardQRScannerModalProps {
     qr_url?: string;
     [key: string]: any;
   } | void> | void;
-  onSimulateBulk?: (amount: number) => Promise<void> | void;
   onComplete?: (totalScannedInSession: number) => void;
   onPerformLiveScan?: () => void;
   title?: string;
   activeCampaignTitle?: string;
   activeCampaignBrand?: string;
-  isPlant?: boolean;
+  isWaterPlant?: boolean;
 }
 
 export const DashboardQRScannerModal: React.FC<DashboardQRScannerModalProps> = ({
   visible,
   onClose,
   onScan,
-  onSimulateBulk,
   onComplete,
   onPerformLiveScan,
   title = 'Live Scanner',
   activeCampaignTitle = 'All-Batch Can Verification',
   activeCampaignBrand,
-  isPlant = true,
+  isWaterPlant = true,
 }) => {
   if (!visible) return null;
 
@@ -107,13 +105,12 @@ export const DashboardQRScannerModal: React.FC<DashboardQRScannerModalProps> = (
     <ActiveScannerContent
       onClose={onClose}
       onScan={onScan}
-      onSimulateBulk={onSimulateBulk}
       onComplete={onComplete}
       onPerformLiveScan={onPerformLiveScan}
       title={title}
       activeCampaignTitle={activeCampaignTitle}
       activeCampaignBrand={activeCampaignBrand}
-      isPlant={isPlant}
+      isWaterPlant={isWaterPlant}
     />
   );
 };
@@ -124,16 +121,14 @@ const SCANNER_EXIT_MS = 240;
 const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible'>> = ({
   onClose,
   onScan,
-  onSimulateBulk,
   onComplete,
   onPerformLiveScan,
   title = 'Live Scanner',
   activeCampaignTitle = 'All-Batch Can Verification',
   activeCampaignBrand,
-  isPlant,
+  isWaterPlant,
 }) => {
   const { hasPermission, requestPermission } = useCameraPermission();
-  const [isSimMode, setIsSimMode] = useState(false);
   const [cameraPosition, setCameraPosition] = useState<'back' | 'front'>('back');
   const [torch, setTorch] = useState(false);
   const [sessionCount, setSessionCount] = useState(0);
@@ -208,7 +203,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     message: string;
   } | null>(null);
   const [isRetryingGps, setIsRetryingGps] = useState(false);
-  const [wrongPlantModalData, setWrongPlantModalData] = useState<{ canId: string; message: string; title?: string } | null>(null);
+  const [wrongWaterPlantModalData, setWrongWaterPlantModalData] = useState<{ canId: string; message: string; title?: string } | null>(null);
   const processCodeRef = useRef<((rawVal: string, isManual?: boolean) => boolean | undefined) | null>(null);
 
   const cameraDevice = useCameraDevice(cameraPosition);
@@ -254,13 +249,13 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         canId: code,
         message:
           customMsg ||
-          (isPlant
+          (isWaterPlant
             ? 'This QR code has already been scanned and bottled. Each can can only be scanned once by the Plant.'
             : 'This QR code has already been scanned and delivered. Each can can only be scanned once by the Distributor.'),
       });
       flashHud('DUPLICATE', `Already Scanned: ${code}`, code);
     },
-    [isPlant, flashHud]
+    [isWaterPlant, flashHud]
   );
 
   // Automatically request camera permission and reset session tracking on mount
@@ -270,7 +265,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     suppressedCodesRef.current.clear();
     setDuplicateModalData(null);
     setGpsErrorModalData(null);
-    setWrongPlantModalData(null);
+    setWrongWaterPlantModalData(null);
     setIsRetryingGps(false);
     if (!hasPermission) {
       requestPermission();
@@ -347,13 +342,13 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
       // Scanner is closing/closed: never start a scan from a frame decoded during exit.
       if (isClosingRef.current || !isMountedRef.current) return;
       // If modal dialog is currently showing, ignore camera stream until user dismisses
-      if (duplicateModalData != null || gpsErrorModalData != null || wrongPlantModalData != null) return;
+      if (duplicateModalData != null || gpsErrorModalData != null || wrongWaterPlantModalData != null) return;
       // Frames are ignored while the operator is confirming completion of the batch.
       if (completeRequested && !isManual) return;
 
       const cleanCode = extractCleanQrId(rawVal) || String(rawVal).trim();
       if (!cleanCode || cleanCode.length < 1) return;
-      const canonicalUrl = toCanonicalQrUrl(rawVal) || cleanCode;
+      const canonicalUrl = extractCleanQrId(rawVal) || cleanCode;
 
       // Frame de-duplication (camera only; manual entry is always processed):
       //  1. a request for this code is running → drop the frame;
@@ -423,8 +418,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
               }
 
               // 2. Plant scan required (Distributor flow)
-              const isPlantReq = res.plant_scan_required || res.code === 'PLANT_SCAN_REQUIRED';
-              if (isPlantReq) {
+              const isWaterPlantReq = res.plant_scan_required || res.code === 'PLANT_SCAN_REQUIRED';
+              if (isWaterPlantReq) {
                 sessionScannedCodesRef.current.delete(cleanCode);
                 sessionScannedUrlsRef.current.delete(canonicalUrl);
                 ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
@@ -457,7 +452,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 suppressedCodesRef.current.set(cleanCode, Date.now());
                 ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
                 setLastScannedCode(cleanCode);
-                setWrongPlantModalData({ canId: cleanCode, message: res.message || 'This can is allocated to a different plant.' });
+                setWrongWaterPlantModalData({ canId: cleanCode, message: res.message || '' });
                 flashHud('ERROR', 'Wrong plant: this can is allocated to another plant', cleanCode);
                 return;
               }
@@ -469,10 +464,10 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 suppressedCodesRef.current.set(cleanCode, Date.now());
                 ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
                 setLastScannedCode(cleanCode);
-                setWrongPlantModalData({
+                setWrongWaterPlantModalData({
                   canId: cleanCode,
                   title: 'Not Your Delivery Zone',
-                  message: res.message || 'This can belongs to a delivery zone assigned to another distributor.',
+                  message: res.message || '',
                 });
                 flashHud('ERROR', 'Not your delivery zone', cleanCode);
                 return;
@@ -535,11 +530,11 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             return;
           }
 
-          const isPlantRequired =
+          const isWaterPlantRequired =
             errCode === 'PLANT_SCAN_REQUIRED' ||
             errMsg.toLowerCase().includes('plant scan');
 
-          if (isPlantRequired) {
+          if (isWaterPlantRequired) {
             sessionScannedCodesRef.current.delete(cleanCode);
             sessionScannedUrlsRef.current.delete(canonicalUrl);
             ReactNativeHapticFeedback.trigger('notificationError', { enableVibrateFallback: true });
@@ -570,7 +565,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         }
       }
     },
-    [duplicateModalData, gpsErrorModalData, wrongPlantModalData, completeRequested, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
+    [duplicateModalData, gpsErrorModalData, wrongWaterPlantModalData, completeRequested, onScan, showDuplicatePopup, triggerScanFeedback, flashHud]
   );
 
   processCodeRef.current = processCode;
@@ -651,7 +646,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     if (isClosingRef.current) return;
     ReactNativeHapticFeedback.trigger('impactMedium', { enableVibrateFallback: true });
     setDuplicateModalData(null);
-    setWrongPlantModalData(null);
+    setWrongWaterPlantModalData(null);
     setGpsErrorModalData(null);
     setCompleteRequested(true);
   }, []);
@@ -673,44 +668,11 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
     setTorch((prev) => !prev);
   }, []);
 
-  const handleSimulateBurst = useCallback(
-    async (count: number = 1) => {
-      ReactNativeHapticFeedback.trigger('impactHeavy', { enableVibrateFallback: true });
-
-      if (count === 1) {
-        const generatedCode = isPlant
-          ? `WA-PLT-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 8999 + 1000)}`
-          : `CAN-60000${Math.floor(Math.random() * 9 + 1)}-${Math.floor(Math.random() * 89999 + 10000)}`;
-        processCode(generatedCode, true);
-        return;
-      }
-
-      if (onSimulateBulk) {
-        try {
-          await onSimulateBulk(count);
-          setSessionCount((prev) => prev + count);
-          flashHud('SUCCESS', `+${count.toLocaleString()} Cans Bulk Logged`);
-          return;
-        } catch (e) {}
-      }
-
-      for (let i = 0; i < count; i++) {
-        const generatedCode = isPlant
-          ? `WA-PLT-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 8999 + 1000)}`
-          : `CAN-60000${Math.floor(Math.random() * 9 + 1)}-${Math.floor(Math.random() * 89999 + 10000)}`;
-        setTimeout(() => {
-          processCode(generatedCode, true);
-        }, i * 160);
-      }
-    },
-    [onSimulateBulk, isPlant, processCode, flashHud]
-  );
-
 
   const formattedTitle = formatCampaignTitle(activeCampaignTitle);
 
   // ── 1. CLEAN CAMERA ACCESS PERMISSION SCREEN FIRST (Before Showing QR Screen) ──
-  if (!hasPermission && !isSimMode) {
+  if (!hasPermission) {
     return (
       <Modal
         visible={true}
@@ -764,19 +726,6 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
               >
                 <CameraIcon size={18} color="#FFFFFF" />
                 <Text style={styles.allowCameraPrimaryBtnText}>Allow Camera Access</Text>
-              </NativePressable>
-
-              <NativePressable
-                style={styles.continueSimSecondaryBtn}
-                onPress={() => {
-                  ReactNativeHapticFeedback.trigger('selection', { enableVibrateFallback: true });
-                  setIsSimMode(true);
-                }}
-                hapticType="selection"
-                scaleActive={0.96}
-              >
-                <Sparkles size={16} color="#94A3B8" />
-                <Text style={styles.continueSimSecondaryBtnText}>Continue with Test Scanner</Text>
               </NativePressable>
             </View>
           </View>
@@ -1047,24 +996,24 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
         )}
 
         {/* ── 4b. CAN ALLOCATED TO ANOTHER PLANT ── */}
-        {wrongPlantModalData && (
+        {wrongWaterPlantModalData && (
           <View style={styles.duplicateModalBackdrop}>
-            <View style={[styles.duplicateModalCard, styles.wrongPlantModalCard]}>
-              <View style={[styles.duplicateIconSquircle, styles.wrongPlantIconSquircle]}>
+            <View style={[styles.duplicateModalCard, styles.wrongWaterPlantModalCard]}>
+              <View style={[styles.duplicateIconSquircle, styles.wrongWaterPlantIconSquircle]}>
                 <AlertTriangle size={34} color="#DC2626" strokeWidth={2.5} />
               </View>
 
-              <Text style={[styles.duplicateModalHeader, styles.wrongPlantHeader]}>{wrongPlantModalData.title || "Not Your Plant's Can"}</Text>
+              <Text style={[styles.duplicateModalHeader, styles.wrongWaterPlantHeader]}>{wrongWaterPlantModalData.title || "Not Your Plant's Can"}</Text>
 
               <View style={styles.duplicateCodePill}>
                 <QrCode size={13} color="#D97706" />
                 <Text style={styles.duplicateCodePillText} numberOfLines={1}>
-                  {wrongPlantModalData.canId}
+                  {wrongWaterPlantModalData.canId}
                 </Text>
               </View>
 
               <Text style={styles.duplicateModalBodyText}>
-                {wrongPlantModalData.message}
+                {wrongWaterPlantModalData.message}
                 {'\n\n'}This QR sticker belongs to another plant's campaign. The Active Plant Zone only filters the dashboard by area; it does not change which plant a can is allocated to.
               </Text>
 
@@ -1073,8 +1022,8 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                   style={styles.duplicateScanNextButton}
                   onPress={() => {
                     ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
-                    suppressedCodesRef.current.set(wrongPlantModalData.canId, Date.now());
-                    setWrongPlantModalData(null);
+                    suppressedCodesRef.current.set(wrongWaterPlantModalData.canId, Date.now());
+                    setWrongWaterPlantModalData(null);
                   }}
                   activeOpacity={0.82}
                 >
@@ -1086,7 +1035,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                   style={styles.duplicateDismissButton}
                   onPress={() => {
                     ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
-                    setWrongPlantModalData(null);
+                    setWrongWaterPlantModalData(null);
                     requestCompleteScanning();
                   }}
                   activeOpacity={0.82}
@@ -1156,15 +1105,15 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 };
 
 const styles = StyleSheet.create({
-  wrongPlantModalCard: {
+  wrongWaterPlantModalCard: {
     borderColor: '#DC2626',
     shadowColor: '#DC2626',
   },
-  wrongPlantIconSquircle: {
+  wrongWaterPlantIconSquircle: {
     backgroundColor: 'rgba(220, 38, 38, 0.14)',
     borderColor: 'rgba(220, 38, 38, 0.4)',
   },
-  wrongPlantHeader: {
+  wrongWaterPlantHeader: {
     color: '#F87171',
   },
   // ── Permission Screen Styles ──

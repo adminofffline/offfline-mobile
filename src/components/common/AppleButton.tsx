@@ -64,7 +64,7 @@ export const AppleButtonComponent: React.FC<AppleButtonProps> = ({
         };
       case 'plant':
         return {
-          container: styles.btnPlant,
+          container: styles.btnWaterPlant,
           text: styles.btnPrimaryText,
           spinnerColor: '#FFFFFF',
         };
@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   btnPrimaryText: {
     color: '#FFFFFF',
   },
-  btnPlant: {
+  btnWaterPlant: {
     backgroundColor: '#056B4A',
     shadowColor: '#056B4A',
     shadowOffset: { width: 0, height: 4 },

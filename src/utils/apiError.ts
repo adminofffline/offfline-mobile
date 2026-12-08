@@ -267,7 +267,7 @@ export function reportAppError(
   error: unknown
 ): NormalizedApiError {
   const normalized = normalizeApiError(error);
-  const dedupeKey = `${context.screen || ''}|${context.endpoint || ''}|${normalized.code}|${normalized.status ?? 'net'}`;
+  const dedupeKey = `${context.screen || ''}|${context.endpoint || ''}|${normalized.code}|${normalized.status ?? ''}`;
   const now = Date.now();
   const last = recentReportTimestamps.get(dedupeKey) || 0;
 

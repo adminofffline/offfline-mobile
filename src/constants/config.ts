@@ -42,13 +42,13 @@ const envApiBaseUrl = String(process.env.EXPO_PUBLIC_API_BASE_URL || '').trim();
 const initialOrigin = envOrigin
   ? trimTrailingSlash(envOrigin)
   : envApiBaseUrl
-    ? trimTrailingSlash(envApiBaseUrl).replace(/\/api$/i, '')
+    ? trimTrailingSlash(envApiBaseUrl).replace(/\/api(\/v1)?$/i, '')
     : '';
 
 const initialApiBaseUrl = envApiBaseUrl
   ? trimTrailingSlash(envApiBaseUrl)
   : initialOrigin
-    ? `${initialOrigin}/api`
+    ? `${initialOrigin}/api/v1`
     : '';
 
 export const CONFIG: AppRuntimeConfig = {
@@ -315,11 +315,9 @@ export async function hydrateRuntimeConfig(options?: {
     return hydrationInFlight;
   }
 
-  const baseEndpoints = options?.endpoints ?? (
-    options?.authToken
-      ? ['/public/health', '/public/pricing', '/payments/config']
-      : ['/public/health', '/public/pricing']
-  );
+  // Pre-login config only (maintenance mode, minimum version). Pricing and feature flags come from the
+  // authenticated /bootstrap, so there is no second pricing request here.
+  const baseEndpoints = options?.endpoints ?? ['/health'];
 
   hydrationInFlight = (async () => {
     await Promise.all(

@@ -23,7 +23,7 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
   }
 
   componentDidCatch(error: Error) {
-    reportAppError({ screen: this.props.tabName || 'DashboardTab', category: 'CRASH' }, error);
+    reportAppError({ screen: this.props.tabName || '', category: 'CRASH' }, error);
   }
 
   handleRetry = () => {
@@ -36,7 +36,7 @@ export class TabErrorBoundary extends React.Component<TabErrorBoundaryProps, Tab
       return (
         <ErrorState
           title="Section Unavailable"
-          message={`Unable to display ${this.props.tabName || 'this section'} right now. Other dashboard sections remain available.`}
+          message={`Unable to display ${this.props.tabName || ''} right now. Other dashboard sections remain available.`}
           onRetry={this.handleRetry}
         />
       );

@@ -29,12 +29,12 @@ export const authApi = {
     [key: string]: any;
   }) => api.post('/auth/register', data),
 
-  me: () => api.get('/auth/me'),
+  me: () => api.get('/me'),
 
-  updateProfile: (data: any) => api.put('/auth/profile', data),
+  updateProfile: (data: any) => api.put('/me', data),
 
   changePassword: async (data: { current_password?: string; new_password?: string }) => {
-    const response = await api.post('/auth/change-password', data);
+    const response = await api.put('/auth/password', data);
     const cachedToken = SecureStorage.getCachedToken();
     const authHeader = response.config?.headers?.Authorization;
     if (cachedToken && authHeader === `Bearer ${cachedToken}`) {
@@ -55,22 +55,22 @@ export const authApi = {
   },
 
   refresh: (refresh_token: string) =>
-    api.post('/auth/refresh-token', { refresh_token }),
+    api.post('/auth/refresh', { refresh_token }),
 
   logout: async (all = false) =>
     api.post('/auth/logout', { all, refresh_token: await SecureStorage.getRefreshToken() }),
 
   sendOtp: (phone: string, role?: string, purpose = 'REGISTER') =>
-    api.post('/auth/send-otp', { phone, role, purpose }),
+    api.post('/auth/otp', { phone, role, purpose }),
 
   verifyOtp: (phone: string, code: string, purpose = 'REGISTER') =>
-    api.post('/auth/verify-otp', { phone, code, purpose }),
+    api.post('/auth/otp/verify', { phone, code, purpose }),
 
   forgotPassword: (identifier: string) =>
-    api.post('/auth/forgot-password', { identifier }),
+    api.post('/auth/password/forgot', { identifier }),
 
   resetPassword: (data: { identifier: string; code: string; new_password: string }) =>
-    api.post('/auth/reset-password', data),
+    api.post('/auth/password/reset', data),
 };
 
 export default authApi;

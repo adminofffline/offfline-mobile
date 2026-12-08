@@ -19,16 +19,16 @@ import {
   Droplets,
   CalendarDays,
 } from 'lucide-react-native';
-import { PlantBottlingOrder } from '../../types';
+import { WaterPlantBottlingOrder } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { CONFIG } from '../../constants/config';
 import { StatusBadge } from '../../components/StatusBadge';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 
-interface PlantOrderDetailModalProps {
+interface WaterPlantOrderDetailModalProps {
   visible: boolean;
-  order: PlantBottlingOrder | null;
+  order: WaterPlantBottlingOrder | null;
   onClose: () => void;
   onOpenScanner?: () => void;
 }
@@ -42,7 +42,7 @@ const formatCampaignTitle = (title: string) => {
   return clean;
 };
 
-export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
+export const WaterPlantOrderDetailModal: React.FC<WaterPlantOrderDetailModalProps> = ({
   visible,
   order,
   onClose,
@@ -63,7 +63,7 @@ export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
           <View style={styles.modalHeader}>
             <View style={styles.headerLeft}>
               <View style={styles.iconCircle}>
-                <Package size={20} color={COLORS.plantAccent} />
+                <Package size={20} color={COLORS.waterPlantAccent} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.headerTitle} numberOfLines={1}>
@@ -105,7 +105,7 @@ export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
             {/* Design & Sleeve Specifications */}
             <View style={styles.sectionCard}>
               <View style={styles.specHeaderRow}>
-                <Layers size={16} color={COLORS.plantAccent} />
+                <Layers size={16} color={COLORS.waterPlantAccent} />
                 <Text style={styles.sectionLabel}>APPROVED SLEEVE ARTWORK SPECS</Text>
               </View>
 
@@ -158,7 +158,7 @@ export const PlantOrderDetailModal: React.FC<PlantOrderDetailModalProps> = ({
                 </View>
                 <View style={styles.termBox}>
                   <Text style={styles.termLabel}>Est. Total Payout</Text>
-                  <Text style={[styles.termValue, { color: COLORS.plantAccent }]}>
+                  <Text style={[styles.termValue, { color: COLORS.waterPlantAccent }]}>
                     {CONFIG.PLANT_RATE_PER_CAN !== null
                       ? `₹${((order.quantityNum || 0) * CONFIG.PLANT_RATE_PER_CAN).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
                       : 'Unavailable'}
@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: RADIUS.md,
-    backgroundColor: COLORS.plantBg,
+    backgroundColor: COLORS.waterPlantBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
     borderRadius: RADIUS.full,
   },
   progressStatsRow: {
@@ -295,7 +295,7 @@ const styles = StyleSheet.create({
   percentText: {
     ...TYPOGRAPHY.xs,
     fontWeight: '800',
-    color: COLORS.plantAccent,
+    color: COLORS.waterPlantAccent,
   },
   specHeaderRow: {
     flexDirection: 'row',
@@ -369,7 +369,7 @@ const styles = StyleSheet.create({
     paddingTop: SPACING.sm,
   },
   scanBtn: {
-    backgroundColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
     borderRadius: RADIUS.lg,
     paddingVertical: SPACING.md,
     flexDirection: 'row',
@@ -384,4 +384,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default PlantOrderDetailModal;
+export default WaterPlantOrderDetailModal;

@@ -24,7 +24,7 @@ export class AppErrorBoundary extends React.Component<AppErrorBoundaryProps, App
   }
 
   componentDidCatch(error: Error) {
-    reportAppError({ screen: this.props.screenName || 'AppRoot', category: 'CRASH' }, error);
+    reportAppError({ screen: this.props.screenName || '', category: 'CRASH' }, error);
   }
 
   handleRetry = () => {

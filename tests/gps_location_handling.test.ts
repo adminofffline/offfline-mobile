@@ -5,19 +5,9 @@ import path from 'node:path';
 
 // Import mobile location utilities
 import {
-  resolveLocationGps,
   extractCleanQrId,
-  toCanonicalQrUrl,
   isValidQrId,
-} from '../src/utils/locationProfiles.ts';
-
-test('1. Synthetic Coordinate Removal: resolveLocationGps strictly returns null', () => {
-  assert.equal(resolveLocationGps(), null);
-  assert.equal(resolveLocationGps('Chennai Central Hub'), null);
-  assert.equal(resolveLocationGps('Ambattur Industrial Estate Plant'), null);
-  assert.equal(resolveLocationGps('Any Plant Location'), null);
-  assert.equal(resolveLocationGps('13.0827, 80.2707'), null);
-});
+} from '../src/utils/qrCode.ts';
 
 test('2. Configuration Audit: config.ts does not export DEFAULT_LOCATION or DEFAULT_GPS', () => {
   const configPath = path.resolve(process.cwd(), 'src/constants/config.ts');
@@ -192,7 +182,7 @@ test('7. Scanner Modal Resiliency: GPS errors do not trigger Already Scanned dup
 test('8. Canonical QR Validation: extractCleanQrId & isValidQrId work properly', () => {
   assert.equal(extractCleanQrId('CAN-ABC123'), 'CAN-ABC123');
   assert.equal(extractCleanQrId('https://offfline.in/can/CAN-ABC123'), 'CAN-ABC123');
-  assert.equal(extractCleanQrId('https://waterads.in/track?can_id=CAN-XYZ789'), 'CAN-XYZ789');
+  assert.equal(extractCleanQrId('https://offfline.in/track?can_id=CAN-XYZ789'), 'CAN-XYZ789');
   assert.equal(isValidQrId('CAN-ABC123'), true);
   assert.equal(isValidQrId(''), false);
   assert.equal(isValidQrId('ab'), false);

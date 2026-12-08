@@ -21,7 +21,7 @@ function Field({ label, ...props }: { label: string } & TextInputProps) {
   );
 }
 
-export function PlantRegisterScreen({ navigation }: any) {
+export function WaterPlantRegisterScreen({ navigation }: any) {
   const { signIn } = useAuth();
 
   const [form, setForm] = useState({
@@ -99,7 +99,7 @@ export function PlantRegisterScreen({ navigation }: any) {
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <ArrowLeft color={COLORS.slate900} size={24} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Plant Registration</Text>
+        <Text style={styles.headerTitle}>Water Plant Registration</Text>
         <View style={{ width: 24 }} />
       </View>
 

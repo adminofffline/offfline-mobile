@@ -1,5 +1,5 @@
 import { AppState, AppStateStatus } from 'react-native';
-import { CONFIG, hydrateRuntimeConfig } from '../constants/config';
+import { CONFIG } from '../constants/config';
 import { SecureStorage } from '../utils/secureStorage';
 import apiCache from '../api/cache';
 import { refreshSessionToken } from '../api/client';
@@ -11,7 +11,8 @@ import { refreshSessionToken } from '../api/client';
  */
 
 const EVENT_TO_TAGS: Record<string, string[]> = {
-  'pricing:updated': ['pricing', 'quote'],
+  'pricing:updated': ['pricing', 'quote', 'bootstrap'],
+  'bootstrap:changed': ['bootstrap'],
   'campaign:created': ['campaigns', 'dashboard', 'analytics'],
   'campaign:updated': ['campaigns', 'dashboard', 'analytics'],
   'workorder:updated': ['campaigns', 'orders', 'dashboard'],
@@ -92,10 +93,9 @@ function handleRealtimePayload(eventName: string, rawData: string) {
   const tags = EVENT_TO_TAGS[eventName] || ['*'];
   apiCache.invalidateTags(tags);
 
-  if (eventName === 'pricing:updated') {
-    const token = SecureStorage.getCachedToken();
-    hydrateRuntimeConfig({ authToken: token }).catch(() => {});
-  } else if (eventName === 'clock:updated') {
+  // Pricing and other server-owned config arrive through the bootstrap, which the BootstrapProvider
+  // revalidates on `bootstrap:changed` / `pricing:updated`; nothing is fetched separately here.
+  if (eventName === 'clock:updated') {
     const { applyClockPayload } = require('./clockService');
     applyClockPayload(payload);
   }
@@ -158,7 +158,7 @@ function connectStream() {
 
   const xhr = new XMLHttpRequest();
   activeXhr = xhr;
-  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, '')}/realtime/events`;
+  const url = `${CONFIG.API_BASE_URL.replace(/\/+$/, '')}/events`;
 
   xhr.open('GET', url, true);
   xhr.setRequestHeader('Authorization', `Bearer ${token}`);

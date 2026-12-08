@@ -1,18 +1,18 @@
 # Offfline Mobile App (Pure React Native CLI)
 
-A dedicated, high-performance **Bare React Native (Android + iOS)** mobile application for the **Water Plant / Manufacturer** and **Distributor** operations of the Offfline platform.
+A dedicated, high-performance **Bare React Native (Android + iOS)** mobile application for the **Water Plant** and **Distributor** operations of the Offfline platform.
 
 ## Key Features
 
 - **Pure React Native CLI**: Zero Expo dependencies. Clean bare setup with native `android/` and `ios/` projects.
-- **Single Production Backend**: Direct integration with `https://api.offfline.in/api` using standard JWT tokens, refresh interceptors, and simulated clock headers.
-- **Unified Login**: Exact UI and brand identity as the web frontend with role switcher (`WATER_PLANT` & `DISTRIBUTOR`), phone/email login, demo bypass buttons, and registration flows.
+- **Single Production Backend**: Direct integration with `https://api.offfline.in/api/v1` using standard JWT tokens and refresh interceptors.
+- **Unified Login**: Exact UI and brand identity as the web frontend with role switcher (`WATER_PLANT` & `DISTRIBUTOR`), phone/email login, and registration flows.
 - **60 FPS VisionCamera QR Scanner**: Real-time barcode scanning powered by `react-native-vision-camera` (v4) with sound & haptic feedback (`react-native-haptic-feedback`), 1.2s duplicate prevention cache, and automatic GPS coordinate tagging.
 - **Mandatory Location Enforcement**: High-accuracy GPS acquisition (`react-native-geolocation-service`) enforcing verifiable proof of bottling and retail delivery compliance.
-- **Plant Dashboard**:
-  - Bottling Queue with live progress, +100/+500/+5,000 rate boosters, and sleeve specification inspector.
+- **Water Plant Dashboard**:
+  - Bottling queue with live progress and sleeve specification inspector.
   - Settlement ledger with 24H EOD countdown timer (10:00 PM IST) and payment disbursement requests.
-  - Plant batch inventory and daily output logs.
+  - Batch inventory and daily output logs.
 - **Distributor Terminal**:
   - Real-time verified delivery scans grouped by IP / locality.
   - CanQR audit record details with GPS coordinates and timestamps.
@@ -64,12 +64,15 @@ mobile/
 ├── ios/                         # Native iOS project (Podfile, Info.plist, ObjC++)
 └── src/
     ├── api/                     # Central Axios client & API methods
-    │   ├── auth.ts
+    │   ├── auth.ts            # /auth/*, /me
     │   ├── client.ts
-    │   ├── distributor.ts
-    │   ├── notifications.ts
-    │   ├── payments.ts
-    │   └── plant.ts
+    │   ├── profile.ts         # /profile
+    │   ├── workOrders.ts      # /work-orders
+    │   ├── scans.ts           # /scans
+    │   ├── settlements.ts     # /settlements, /transactions
+    │   ├── campaigns.ts       # /campaigns
+    │   ├── waterPlant.ts      # /capacity, /daily-output
+    │   ├── wallet.ts, admin.ts, notifications.ts, pincode.ts
     ├── components/              # Shared UI components
     │   ├── CountdownTimer.tsx
     │   ├── Header.tsx
@@ -87,25 +90,25 @@ mobile/
     ├── navigation/              # React Navigation stacks & tabs
     │   ├── AuthNavigator.tsx
     │   ├── DistributorNavigator.tsx
-    │   ├── PlantNavigator.tsx
+    │   ├── WaterPlantNavigator.tsx
     │   └── RootNavigator.tsx
     ├── screens/                 # Screens & Modals
     │   ├── auth/
     │   │   ├── DistributorRegisterScreen.tsx
     │   │   ├── ForgotPasswordScreen.tsx
-    │   │   ├── PlantRegisterScreen.tsx
+    │   │   ├── WaterPlantRegisterScreen.tsx
     │   │   ├── StatusScreens.tsx
     │   │   └── UnifiedLoginScreen.tsx
     │   ├── distributor/
     │   │   ├── CanDetailModal.tsx
     │   │   ├── DistributorDashboardScreen.tsx
     │   │   └── DistributorProfileModal.tsx
-    │   ├── plant/
-    │   │   ├── PlantBatchesScreen.tsx
-    │   │   ├── PlantDashboardScreen.tsx
-    │   │   ├── PlantOrderDetailModal.tsx
-    │   │   ├── PlantOutputScreen.tsx
-    │   │   └── PlantProfileModal.tsx
+    │   ├── water-plant/
+    │   │   ├── WaterPlantBatchesScreen.tsx
+    │   │   ├── WaterPlantDashboardScreen.tsx
+    │   │   ├── WaterPlantOrderDetailModal.tsx
+    │   │   ├── WaterPlantOutputScreen.tsx
+    │   │   └── WaterPlantProfileModal.tsx
     │   └── shared/
     │       ├── NotificationsScreen.tsx
     │       └── QRScannerModal.tsx
@@ -113,7 +116,7 @@ mobile/
     │   └── index.ts
     └── utils/                   # Helpers
         ├── formatters.ts
-        ├── locationProfiles.ts
+        ├── qrCode.ts
         ├── secureStorage.ts
         └── soundService.ts
 ```

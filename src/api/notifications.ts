@@ -9,21 +9,16 @@ export const notificationsApi = {
       { ttlMs: 15000, forceRefresh }
     ),
 
-  getUnreadCount: (forceRefresh = false) =>
-    apiCache.fetchWithCache(
-      'notifications_unread_count',
-      () => api.get('/notifications/unread-count'),
-      { ttlMs: 15000, forceRefresh }
-    ),
+  // The unread counter is delivered by /bootstrap (counters.notifications_unread) and patched locally on read.
 
   markAsRead: async (id: string) => {
-    const res = await api.patch(`/notifications/${id}/read`);
+    const res = await api.post(`/notifications/${id}/read`);
     apiCache.invalidate(/notifications/);
     return res;
   },
 
   markAllAsRead: async () => {
-    const res = await api.post('/notifications/mark-all-read');
+    const res = await api.post('/notifications/read-all');
     apiCache.invalidate(/notifications/);
     return res;
   },

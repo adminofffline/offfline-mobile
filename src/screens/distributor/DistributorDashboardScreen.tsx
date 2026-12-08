@@ -61,11 +61,10 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl } from '../../utils/locationProfiles';
-import { distributorApi } from '../../api/distributor';
-import { brandApi } from '../../api/brand';
-import { adminApi } from '../../api/admin';
-import { paymentsApi } from '../../api/payments';
+import { extractCleanQrId } from '../../utils/qrCode';
+import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { scansApi } from '../../api/scans';
+import { settlementsApi } from '../../api/settlements';
 import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
@@ -141,7 +140,6 @@ const cleanLocationDisplay = (loc?: string): string => {
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
-    .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
     .trim();
 };
@@ -483,7 +481,7 @@ const DistributorSettlementCardItem = React.memo(({
             {displayTitle}
           </Text>
           <Text style={styles.settlementCardSub} numberOfLines={1}>
-            {record.brandName || 'Logistics Partner'} • {cleanLocationDisplay(record.locationTitle || 'Distribution Hub')}
+            {record.brandName || ''} • {cleanLocationDisplay(record.locationTitle || '')}
           </Text>
         </View>
 
@@ -528,7 +526,7 @@ const groupSettlementsByDate = (records: SettlementRecord[]): DateSettlementGrou
 
   records.forEach((record) => {
     if (!record) return;
-    const rawDate = (record.deliveryDate || 'Recent').trim();
+    const rawDate = (record.deliveryDate || '').trim();
     const existing = groupsMap.get(rawDate);
     if (!existing) {
       groupsMap.set(rawDate, { totalIncome: record.netAmount, settlements: [record] });
@@ -708,7 +706,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
-  // Scanner Simulator Count & Single Source of Truth
+  // Scanner session count (single source of truth)
   const [scannerCount, setScannerCount] = useState(0);
   const [scannedQrUrls, setScannedQrUrls] = useState<Set<string>>(new Set());
   const scannedQrUrlsRef = useRef<Set<string>>(new Set());
@@ -750,19 +748,25 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
       let primaryError: unknown = null;
-      const [distRes, publicRes, settRes, profileRes] = await Promise.all([
+      // First render uses what /bootstrap already delivered; the API is only called for a manual refresh
+      // or for anything the bootstrap did not carry. The signed-in profile is already in AuthContext.
+      const seeded = (key: string, wrap: (value: any) => any) => {
+        const value = forceRefresh ? undefined : getBootstrapDashboardKey(key);
+        return value === undefined ? null : Promise.resolve(wrap(value));
+      };
+      const [distRes, publicRes, settRes] = await Promise.all([
         // Today's deliveries (whole day) — the scan log stays complete after the app is reopened.
-        distributorApi.getScans({ today_only: true }, forceRefresh).catch((err) => {
+        (seeded('today_scans', (scans) => ({ data: { scans } })) ?? scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
           primaryError = err;
           return null;
         }),
-        api.get('/public/scan-audit?limit=50').catch(() => null),
-        distributorApi.getSettlements(undefined, forceRefresh).catch((err) => {
+        scansApi.list({ limit: 50 }, forceRefresh).catch(() => null),
+        (seeded('settlements', (settlements) => ({ data: { settlements } })) ?? settlementsApi.list(undefined, forceRefresh)).catch((err: unknown) => {
           primaryError = primaryError || err;
           return null;
         }),
-        authApi.me().catch(() => null),
       ]);
+      const profileRes = forceRefresh ? await authApi.me().catch(() => null) : null;
 
       if (primaryError && !distRes && !settRes) {
         setLoadError(normalizeApiError(primaryError).message);
@@ -770,8 +774,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
         setLoadError(null);
       }
 
-      if (profileRes?.data?.user) {
-        const u = profileRes.data.user;
+      const u = profileRes?.data?.user || user;
+      if (u) {
         if (u.companyName || u.fullName) setProfileOrgName(u.companyName || u.fullName);
         if (u.email) setProfileEmail(u.email);
         if (u.phone) setProfilePhone(u.phone);
@@ -812,7 +816,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
       setScans(mappedScans);
       const initialScannedUrls = new Set<string>();
       mappedScans.forEach((m) => {
-        const canonical = toCanonicalQrUrl(m.can_id);
+        const canonical = extractCleanQrId(m.can_id);
         if (canonical) initialScannedUrls.add(canonical);
       });
       setScannedQrUrls(initialScannedUrls);
@@ -841,7 +845,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
     if (!isHistoricalScanDay) return;
 
     let active = true;
-    distributorApi.getScans(undefined, true)
+    scansApi.list(undefined, true)
       .then(({ data }) => {
         if (!data?.success || !Array.isArray(data.scans)) throw new Error('Scan history unavailable');
         if (active) setScanHistory(data.scans.map((scan: any, index: number) => mapDistributorScan(scan, index)));
@@ -867,7 +871,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
       try {
         const cleanQr = extractCleanQrId(scannedCode);
         if (!cleanQr) return;
-        const canonicalUrl = toCanonicalQrUrl(scannedCode);
+        const canonicalUrl = extractCleanQrId(scannedCode);
 
         // Single Source of Truth: Check if canonical QR URL was already scanned/delivered
         if (scannedQrUrlsRef.current.has(canonicalUrl)) {
@@ -876,7 +880,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
             already_scanned: true,
             is_rescan: true,
             can_id: cleanQr,
-            qr_url: canonicalUrl,
           };
         }
 
@@ -918,7 +921,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
           accuracy: snapshotLoc.accuracy,
         };
 
-        const res = await distributorApi.scanQr(scanPayload);
+        const res = await scansApi.create(scanPayload);
         if (res.data?.success) {
           const isRescan = Boolean(res.data.is_rescan || res.data.already_scanned);
           if (isRescan) {
@@ -939,7 +942,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
           const newScan: ScanRecord = {
             id: res.data.scan_id || `SCN_${Date.now()}_${Math.random()}`,
             can_id: canId,
-            campaign_title: res.data.campaign_title || res.data.campaign?.title || 'Live Delivery Batch',
+            campaign_title: res.data.campaign_title || res.data.campaign?.title || '',
             campaignId: String(res.data.campaign_id || res.data.campaign?._id || ''),
             brandName: res.data.brand_name || res.data.campaign?.brand || '',
             location_name: res.data.location_name || '',
@@ -956,12 +959,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
         return res.data;
       } catch (err: any) {
         const cleanQr = extractCleanQrId(scannedCode);
-        const isPlantRequired =
+        const isWaterPlantRequired =
           err?.response?.data?.code === 'PLANT_SCAN_REQUIRED' ||
           err?.response?.data?.message?.toLowerCase?.()?.includes('plant scan') ||
           err?.response?.data?.error?.toLowerCase?.()?.includes('plant scan');
 
-        if (isPlantRequired) {
+        if (isWaterPlantRequired) {
           if (cleanQr) scannedQrSetRef.current.delete(cleanQr);
           const plantMsg = err?.response?.data?.message || 'Plant scan pending — this QR has not been scanned by the Plant yet.';
           scanToast(`${plantMsg}`, undefined, { tone: 'warning' });
@@ -979,7 +982,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
           err?.response?.data?.code === 'QR_ALREADY_SCANNED' ||
           err?.response?.data?.message?.toLowerCase?.()?.includes('already');
 
-        const canonicalUrl = toCanonicalQrUrl(scannedCode);
+        const canonicalUrl = extractCleanQrId(scannedCode);
         if (isDup) {
           if (canonicalUrl) {
             scannedQrUrlsRef.current.add(canonicalUrl);
@@ -1000,19 +1003,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
       }
     },
     [getScanFix]
-  );
-
-  const handleSimulateBulkDistributor = useCallback(
-    async (amount: number) => {
-      for (let i = 0; i < amount; i++) {
-        const generatedQrId = `WA-DST-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 8999 + 1000)}`;
-        await handleRealQrScanned(generatedQrId);
-        if (i < amount - 1) {
-          await new Promise((r) => setTimeout(r, 60));
-        }
-      }
-    },
-    [handleRealQrScanned]
   );
 
   const handleCompleteScanSession = useCallback((totalScannedInSession: number) => {
@@ -1524,11 +1514,10 @@ export function DistributorDashboardScreen({ navigation }: any) {
         }}
         onComplete={handleCompleteScanSession}
         onScan={handleRealQrScanned}
-        onSimulateBulk={handleSimulateBulkDistributor}
         onPerformLiveScan={handlePerformLiveScan}
         title="Live Scanner"
         activeCampaignTitle="All-Batch Can Verification"
-        isPlant={false}
+        isWaterPlant={false}
       />
 
       {/* ── MODAL 2: EDIT DISTRIBUTOR PROFILE (Optimized Non-Scrollable Apple Layout) ── */}

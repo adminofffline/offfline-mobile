@@ -108,10 +108,10 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
 
   const isSuccess = data.status === 'SUCCESS';
   const isDuplicate = data.status === 'DUPLICATE';
-  const isPlant = data.scanType === 'PLANT';
+  const isWaterPlant = data.scanType === 'PLANT';
 
   const defaultTitle = isSuccess
-    ? isPlant
+    ? isWaterPlant
       ? 'Can QR Verified & Bottled'
       : 'Delivery QR Verified'
     : isDuplicate
@@ -218,7 +218,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
               </View>
 
               <View style={styles.modeBadge}>
-                {isPlant ? (
+                {isWaterPlant ? (
                   <Building2 size={12} color="#056B4A" />
                 ) : (
                   <Truck size={12} color="#D6B477" />
@@ -226,10 +226,10 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
                 <Text
                   style={[
                     styles.modeBadgeText,
-                    { color: isPlant ? '#056B4A' : '#D6B477' },
+                    { color: isWaterPlant ? '#056B4A' : '#D6B477' },
                   ]}
                 >
-                  {isPlant ? 'PLANT BOTTLING' : 'DISTRIBUTION'}
+                  {isWaterPlant ? 'PLANT BOTTLING' : 'DISTRIBUTION'}
                 </Text>
               </View>
             </View>
@@ -307,7 +307,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
               <View style={styles.payoutCard}>
                 <View style={styles.payoutLeft}>
                   <View style={styles.payoutIconCircle}>
-                    {isPlant ? (
+                    {isWaterPlant ? (
                       <Droplets size={20} color="#056B4A" />
                     ) : (
                       <TrendingUp size={20} color="#D6B477" />
@@ -315,7 +315,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
                   </View>
                   <View>
                     <Text style={styles.payoutLabel}>
-                      {isPlant ? 'BOTTLING COMMISSION' : 'DELIVERY COMMISSION'}
+                      {isWaterPlant ? 'BOTTLING COMMISSION' : 'DELIVERY COMMISSION'}
                     </Text>
                     <Text style={styles.payoutSubtext}>Instant Ledger Credit</Text>
                   </View>
@@ -404,7 +404,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
             >
               <QrCode size={18} color="#FFFFFF" />
               <Text style={styles.scanNextBtnText}>
-                {isPlant ? 'Scan Next Can' : 'Scan Next Bottle'}
+                {isWaterPlant ? 'Scan Next Can' : 'Scan Next Bottle'}
               </Text>
             </TouchableOpacity>
 

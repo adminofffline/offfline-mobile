@@ -38,11 +38,6 @@ function parseClockPayload(data: any): BackendClockState {
   };
 }
 
-const isSimulationClockEnabled = (): boolean =>
-  typeof __DEV__ !== 'undefined' &&
-  Boolean(__DEV__) &&
-  String(process.env.EXPO_PUBLIC_ENABLE_SIMULATION_CLOCK || '').toLowerCase() === 'true';
-
 export function applyClockPayload(data: any): BackendClockState | null {
   if (!data || typeof data !== 'object') return clockState;
   applyRuntimeConfig(data);
@@ -52,7 +47,7 @@ export function applyClockPayload(data: any): BackendClockState | null {
 
 /** Fetches the authoritative backend clock and settlement schedule using the production-safe endpoint. */
 export async function fetchBackendClock(forceRefresh = false): Promise<BackendClockState | null> {
-  const endpoint = isSimulationClockEnabled() ? '/test/clock' : '/public/health';
+  const endpoint = '/health';
   try {
     const res = await apiCache.fetchWithCache(
       'backend_clock',

@@ -72,7 +72,7 @@ export const ForgotPasswordScreen: React.FC<ForgotPasswordScreenProps> = ({ navi
     if (isSubmitting || isResending) return;
     const pwdProblem = passwordError(password);
     if (!/^\d{6}$/.test(code) || pwdProblem || password !== confirmation) {
-      setErrorMessage(pwdProblem || 'Enter the six-digit code and matching new passwords.');
+      setErrorMessage(pwdProblem || '');
       return;
     }
     setIsSubmitting(true);

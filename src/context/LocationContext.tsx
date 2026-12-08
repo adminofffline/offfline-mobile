@@ -120,7 +120,7 @@ export const LocationProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         (err) => {
           setIsAcquiring(false);
-          setError(`GPS Unavailable (${err.message || 'Timeout'}). Please ensure location services are enabled.`);
+          setError(`GPS Unavailable (${err.message || ''}). Please ensure location services are enabled.`);
           resolve(null);
         },
         { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }

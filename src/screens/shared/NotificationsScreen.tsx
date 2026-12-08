@@ -10,6 +10,7 @@ import {
 import { Bell, ArrowLeft, CheckCheck, MapPin } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { notificationsApi } from '../../api/notifications';
+import { adjustUnreadNotifications } from '../../context/BootstrapContext';
 import apiCache from '../../api/cache';
 import { InAppNotification } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
@@ -73,9 +74,11 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ naviga
     try {
       ReactNativeHapticFeedback.trigger('selection', { enableVibrateFallback: true });
     } catch (e) {}
+    const wasUnread = notifications.some((n) => n.id === id && !n.is_read);
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
     );
+    if (wasUnread) adjustUnreadNotifications(-1);
     try {
       await notificationsApi.markAsRead(id);
     } catch (e) {}
@@ -86,6 +89,7 @@ export const NotificationsScreen: React.FC<NotificationsScreenProps> = ({ naviga
       ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
     } catch (e) {}
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    adjustUnreadNotifications('zero');
     try {
       await notificationsApi.markAllAsRead();
     } catch (e) {}

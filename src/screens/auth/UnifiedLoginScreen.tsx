@@ -40,7 +40,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const isPlant = selectedRole === 'WATER_PLANT';
+  const isWaterPlant = selectedRole === 'WATER_PLANT';
 
   const handleLogin = async () => {
     if (isLoading) return;
@@ -100,7 +100,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 <NativePressable
                   style={[
                     styles.segmentTab,
-                    isPlant && styles.segmentTabActive,
+                    isWaterPlant && styles.segmentTabActive,
                   ]}
                   onPress={() => setSelectedRole('WATER_PLANT')}
                   haptic="selection"
@@ -108,12 +108,12 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 >
                   <Factory
                     size={15}
-                    color={isPlant ? COLORS.plantAccent : COLORS.slate500}
+                    color={isWaterPlant ? COLORS.waterPlantAccent : COLORS.slate500}
                   />
                   <Text
                     style={[
                       styles.segmentTabText,
-                      isPlant && styles.segmentTabTextActivePlant,
+                      isWaterPlant && styles.segmentTabTextActiveWaterPlant,
                     ]}
                   >
                     Plant
@@ -123,7 +123,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 <NativePressable
                   style={[
                     styles.segmentTab,
-                    !isPlant && styles.segmentTabActive,
+                    !isWaterPlant && styles.segmentTabActive,
                   ]}
                   onPress={() => setSelectedRole('DISTRIBUTOR')}
                   haptic="selection"
@@ -131,12 +131,12 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 >
                   <Truck
                     size={15}
-                    color={!isPlant ? COLORS.distributorAccent : COLORS.slate500}
+                    color={!isWaterPlant ? COLORS.distributorAccent : COLORS.slate500}
                   />
                   <Text
                     style={[
                       styles.segmentTabText,
-                      !isPlant && styles.segmentTabTextActiveDistributor,
+                      !isWaterPlant && styles.segmentTabTextActiveDistributor,
                     ]}
                   >
                     Distributor
@@ -154,7 +154,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 </View>
                 <TextInput
                   style={styles.textInput}
-                  placeholder={isPlant ? 'mfr@offfline.in or mobile' : 'distributor@offfline.in or mobile'}
+                  placeholder={isWaterPlant ? 'Email or mobile' : 'Email or mobile'}
                   placeholderTextColor={COLORS.slate400}
                   value={phoneOrEmail}
                   onChangeText={setPhoneOrEmail}
@@ -224,7 +224,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
               <Text style={styles.registerPromptText}>Don't have an operator account?</Text>
               <NativePressable
                 onPress={() =>
-                  navigation.navigate(isPlant ? 'PlantRegister' : 'DistributorRegister')
+                  navigation.navigate(isWaterPlant ? 'WaterPlantRegister' : 'DistributorRegister')
                 }
                 haptic="impactLight"
                 hitSlop={6}
@@ -232,10 +232,10 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 <Text
                   style={[
                     styles.registerLinkText,
-                    { color: isPlant ? COLORS.plantAccent : COLORS.distributorAccent },
+                    { color: isWaterPlant ? COLORS.waterPlantAccent : COLORS.distributorAccent },
                   ]}
                 >
-                  {isPlant ? 'Register Plant' : 'Register Distributor'}
+                  {isWaterPlant ? 'Register Water Plant' : 'Register Distributor'}
                 </Text>
               </NativePressable>
             </View>
@@ -354,7 +354,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#64748B',
   },
-  segmentTabTextActivePlant: {
+  segmentTabTextActiveWaterPlant: {
     color: '#056B4A',
     fontWeight: '800',
   },

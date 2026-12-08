@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { AuthNavigator } from './AuthNavigator';
-import { PlantNavigator } from './PlantNavigator';
+import { WaterPlantNavigator } from './WaterPlantNavigator';
 import { DistributorNavigator } from './DistributorNavigator';
 import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens/auth/StatusScreens';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
@@ -69,7 +69,7 @@ export function RootNavigator() {
         ) : role === 'DISTRIBUTOR' ? (
           <DistributorNavigator />
         ) : role === 'WATER_PLANT' ? (
-          <PlantNavigator />
+          <WaterPlantNavigator />
         ) : (
           <ErrorScreen
             status={403}

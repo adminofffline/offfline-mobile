@@ -57,11 +57,12 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
-import { extractCleanQrId, toCanonicalQrUrl } from '../../utils/locationProfiles';
-import { plantApi } from '../../api/plant';
-import { brandApi } from '../../api/brand';
-import { adminApi } from '../../api/admin';
-import { paymentsApi } from '../../api/payments';
+import { extractCleanQrId } from '../../utils/qrCode';
+import { profileApi } from '../../api/profile';
+import { workOrdersApi } from '../../api/workOrders';
+import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { scansApi } from '../../api/scans';
+import { waterPlantApi } from '../../api/waterPlant';
 import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
@@ -177,7 +178,6 @@ const cleanLocationDisplay = (loc?: string): string => {
   return String(loc)
     .replace(/\s*\(undefined\)/gi, '')
     .replace(/\s*undefined/gi, '')
-    .replace(/WaterAds/gi, 'Offfline')
     .replace(/,\s*,/g, ',')
     .trim();
 };
@@ -484,14 +484,12 @@ function formatDynamicScanTime(rawDate?: string | number | Date): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) + ', ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-const PlantOrderCardItem = React.memo(({
+const WaterPlantOrderCardItem = React.memo(({
   order,
   onSelect,
-  onBoost,
 }: {
   order: BottlingOrder;
   onSelect: (order: BottlingOrder) => void;
-  onBoost: (orderId: string, boostVal: number) => void;
 }) => {
   const isCompleted = order.status === 'COMPLETED' || order.bottledNum >= order.quantityNum;
   const currentBottled = isCompleted ? order.quantityNum : order.bottledNum;
@@ -587,36 +585,12 @@ const PlantOrderCardItem = React.memo(({
             <ChevronRight size={13} color="#0F172A" />
           </NativePressable>
         </View>
-      ) : (
-        <View style={styles.cardFooterRow}>
-          <View style={styles.quickBoostPill}>
-            <Text style={styles.cardFooterHint}>Quick Boost</Text>
-          </View>
-          <View style={styles.boosterBtnGroup}>
-            {[
-              { label: '+100', val: 100 },
-              { label: '+500', val: 500 },
-              { label: '+5k', val: 5000 },
-            ].map((btn) => (
-              <NativePressable
-                key={btn.label}
-                style={styles.appleBoosterBtn}
-                onPress={() => onBoost(order.id, btn.val)}
-                hapticType="impactLight"
-                scaleActive={0.90}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Text style={styles.appleBoosterBtnText}>{btn.label}</Text>
-              </NativePressable>
-            ))}
-          </View>
-        </View>
-      )}
+      ) : null}
     </NativePressable>
   );
 });
 
-const PlantSettlementCardItem = React.memo(({
+const WaterPlantSettlementCardItem = React.memo(({
   record,
   isExpanded,
   onToggle,
@@ -646,7 +620,7 @@ const PlantSettlementCardItem = React.memo(({
             {displayTitle}
           </Text>
           <Text style={styles.settlementCardSub} numberOfLines={1}>
-            {record.brandName || 'Brand Partner'} • {cleanLocationDisplay(record.locationTitle || 'Bottling Facility')}
+            {record.brandName || ''} • {cleanLocationDisplay(record.locationTitle || '')}
           </Text>
         </View>
 
@@ -715,7 +689,7 @@ const PlantSettlementCardItem = React.memo(({
             <View style={styles.settlementSpecGridRow}>
               <View style={styles.settlementSpecCol}>
                 <Text style={styles.settlementSpecLabel}>FACILITY</Text>
-                <Text style={styles.settlementSpecVal} numberOfLines={1}>{cleanLocationDisplay(record.locationTitle) || 'Bottling Facility'}</Text>
+                <Text style={styles.settlementSpecVal} numberOfLines={1}>{cleanLocationDisplay(record.locationTitle) || ''}</Text>
               </View>
               <View style={styles.settlementSpecCol}>
                 <Text style={styles.settlementSpecLabel}>SETTLEMENT TIME</Text>
@@ -753,7 +727,7 @@ const groupSettlementsByDate = (records: SettlementRecord[]): DateSettlementGrou
 
   records.forEach((record) => {
     if (!record) return;
-    const rawDate = (record.deliveryDate || 'Recent').trim();
+    const rawDate = (record.deliveryDate || '').trim();
     const existing = groupsMap.get(rawDate);
     const amt = Number(record.commission) || 0;
     if (!existing) {
@@ -784,7 +758,7 @@ const groupSettlementsByDate = (records: SettlementRecord[]): DateSettlementGrou
   return result;
 };
 
-const PlantDateSettlementGroupCard = React.memo(({
+const WaterPlantDateSettlementGroupCard = React.memo(({
   group,
   isExpanded,
   onToggle,
@@ -841,7 +815,7 @@ const PlantDateSettlementGroupCard = React.memo(({
       {isExpanded && (
         <View style={styles.dateGroupItemsContainer}>
           {group.settlements.map((record) => (
-            <PlantSettlementCardItem
+            <WaterPlantSettlementCardItem
               key={record.id}
               record={record}
               isExpanded={expandedSettlementId === record.id}
@@ -855,7 +829,7 @@ const PlantDateSettlementGroupCard = React.memo(({
   );
 });
 
-export function PlantDashboardScreen({ navigation }: any) {
+export function WaterPlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
@@ -955,7 +929,7 @@ export function PlantDashboardScreen({ navigation }: any) {
   const [newPassword, setNewPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
-  // Scanner Simulator State
+  // Scanner session state
   const [scannerCount, setScannerCount] = useState(0);
   const [selectedScanCampaign, setSelectedScanCampaign] = useState<BottlingOrder | null>(null);
 
@@ -996,15 +970,21 @@ export function PlantDashboardScreen({ navigation }: any) {
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
       let primaryError: unknown = null;
+      // First render uses what /bootstrap already delivered; the API is only called for a manual refresh
+      // or for anything the bootstrap did not carry.
+      const seeded = (key: string, wrap: (value: any) => any) => {
+        const value = forceRefresh ? undefined : getBootstrapDashboardKey(key);
+        return value === undefined ? null : Promise.resolve(wrap(value));
+      };
       const [scanAuditRes, plantRes, profileRes, todayScansRes] = await Promise.all([
-        api.get('/public/scan-audit?limit=50').catch(() => null),
-        plantApi.getRequests(forceRefresh).catch((err) => {
+        scansApi.list({ limit: 50 }, forceRefresh).catch(() => null),
+        (seeded('requests', (requests) => ({ data: { requests } })) ?? workOrdersApi.list(forceRefresh)).catch((err: unknown) => {
           primaryError = primaryError || err;
           return null;
         }),
-        plantApi.getProfile(undefined, forceRefresh).catch(() => null),
+        (seeded('profile', (profile) => ({ data: { profile } })) ?? profileApi.get(undefined, forceRefresh)).catch(() => null),
         // Whole day's scan log for this plant, so it is complete after the app is reopened.
-        plantApi.getTodayScans(forceRefresh).catch((err) => {
+        (seeded('today_scans', (scans) => ({ data: { scans } })) ?? scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
           primaryError = err;
           return null;
         }),
@@ -1053,29 +1033,6 @@ export function PlantDashboardScreen({ navigation }: any) {
         }
       }
 
-      const isDemoCampaign = (title?: string, brand?: string, id?: string) => {
-        const t = String(title || '').toLowerCase().trim();
-        const b = String(brand || '').toLowerCase().trim();
-        const i = String(id || '').toLowerCase().trim();
-        return (
-          t.includes('summer hydration') ||
-          t.includes('promo 2026') ||
-          t.includes('regression_camp') ||
-          t.includes('qr_test') ||
-          t.startsWith('qr_') ||
-          t.startsWith('test_') ||
-          t.includes('benchmark') ||
-          t.includes('simulation clock') ||
-          t.includes('test fix') ||
-          t.includes('test brand') ||
-          b.includes('acme global') ||
-          b.includes('acme') ||
-          i.includes('qr_test') ||
-          i.includes('test_') ||
-          i === '6aa6fcb256974a034a9deefd'
-        );
-      };
-
       const mappedOrders: BottlingOrder[] = [];
       const seenIds = new Set<string>();
       const seenTitles = new Set<string>();
@@ -1083,11 +1040,10 @@ export function PlantDashboardScreen({ navigation }: any) {
       // 1. Map all requests from production database
       plantRequests.forEach((req: any) => {
         const reqTitle = String(req.campaign_name || req.campaignName || req.campaign_title || req.title || req.name || req.campaign || req.id || '');
-        const reqBrand = String(req.brand_name || req.brandName || 'Brand Partner');
+        const reqBrand = String(req.brand_name || req.brandName || '');
         const reqId = String(req.id || req._id || req.campaign_id || `REQ_${Math.random()}`);
-        if (isDemoCampaign(reqTitle, reqBrand, reqId)) return;
 
-        const totalTarget = Number(req.target_quantity || req.target_sticker_count || req.quantity || 4000);
+        const totalTarget = Number(req.target_quantity || req.target_sticker_count || req.quantity || 0);
         const lowTitle = safeLower(reqTitle);
         const rawDate = req.startDate || req.start_date || req.createdAt || req.created_at || req.delivery_date || req.updated_at;
         
@@ -1120,17 +1076,15 @@ export function PlantDashboardScreen({ navigation }: any) {
       auditCampaigns.forEach((camp: any) => {
         const campId = String(camp.id || camp._id || `CMP_${Math.random()}`);
         const campTitle = String(camp.title || camp.name || camp.campaign_name || camp.campaignName || camp.campaign_title || camp.campaign || camp.tag || camp.id || '');
-        const campBrand = String(camp.brand_name || camp.brand || 'Brand Partner');
+        const campBrand = String(camp.brand_name || camp.brand || '');
         const lowTitle = safeLower(campTitle);
-
-        if (isDemoCampaign(campTitle, campBrand, campId)) return;
 
         // Only campaigns this plant has actually bottled for. Allocated campaigns already come
         // from /plant/requests; anything else here may be another plant's campaign, and
         // listing it made scans go out under that campaign ("allocated to plant …").
         const scannedHere = (scanCountsByCampId.get(campId) || 0) > 0;
         if (scannedHere && !seenIds.has(campId) && !seenTitles.has(lowTitle) && campTitle) {
-          const totalTarget = Number(camp.target_sticker_count || camp.totalNum || 5000);
+          const totalTarget = Number(camp.target_sticker_count || camp.totalNum || 0);
           const matchingScanCount = Math.max(
             scanCountsByCampId.get(campId) || 0,
             scanCountsByTitle.get(lowTitle) || 0
@@ -1173,8 +1127,8 @@ export function PlantDashboardScreen({ navigation }: any) {
       allCampaignsList.forEach((camp: any) => {
         const cId = String(camp.id || camp._id || '').trim();
         const cTitle = String(camp.title || camp.name || camp.campaign_name || camp.campaignName || camp.campaign_title || camp.campaign || '').trim();
-        const cBrand = String(camp.brand_name || camp.brand || 'Offfline Partner').trim();
-        if (cId && cTitle && !isDemoCampaign(cTitle, cBrand, cId)) {
+        const cBrand = String(camp.brand_name || camp.brand || '').trim();
+        if (cId && cTitle) {
           campaignMap.set(cId, { title: cTitle, brand: cBrand, id: cId });
           campaignMap.set(cId.toLowerCase(), { title: cTitle, brand: cBrand, id: cId });
           campaignMap.set(cId.replace(/^REQ_|^CMP_/, ''), { title: cTitle, brand: cBrand, id: cId });
@@ -1197,7 +1151,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
       setOrders(mappedOrders);
       setSelectedScanCampaign((prev) => {
-        if (!prev || isDemoCampaign(prev.campaign, prev.brand, prev.id) || !mappedOrders.some((o) => o.id === prev.id)) {
+        if (!prev || !mappedOrders.some((o) => o.id === prev.id)) {
           return mappedOrders[0] || null;
         }
         return prev;
@@ -1238,8 +1192,6 @@ export function PlantDashboardScreen({ navigation }: any) {
           const sTitle = String(s.campaign_title || s.campaign_name || s.title || '');
           const sId = String(s.campaign_id || s.campaignId || s.campaign || '');
           const sBrand = String(s.brand_name || s.brand || '');
-          if (isDemoCampaign(sTitle, sBrand, sId)) return false;
-          if (sId.toLowerCase().includes('test') || sId.toLowerCase().includes('mock')) return false;
           return true;
         })
         .sort((a: any, b: any) => {
@@ -1264,13 +1216,12 @@ export function PlantDashboardScreen({ navigation }: any) {
                             mappedOrders.find((o) => o.id === sCampId);
         const matchedTitle = matchedCamp ? ('title' in matchedCamp ? matchedCamp.title : (matchedCamp as any).campaign) : undefined;
         const rawCampTitle = s.campaign_title || s.campaign_name || s.campaignName || s.title || s.name || matchedTitle;
-        const sCampTitle = rawCampTitle && !isDemoCampaign(rawCampTitle) && rawCampTitle !== 'Production Scan' ? String(rawCampTitle) : (matchedTitle || '');
+        const sCampTitle = rawCampTitle ? String(rawCampTitle) : (matchedTitle || '');
         const sBrand = String(
           s.brand_name ||
           s.brand ||
           s.brandName ||
-          matchedCamp?.brand ||
-          'Offfline Verified'
+          matchedCamp?.brand || ''
         );
 
         const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
@@ -1334,79 +1285,6 @@ export function PlantDashboardScreen({ navigation }: any) {
     });
   }, [loadProductionData]);
 
-  // ── Live Interactive Rate Booster (+100, +500, +5k) — Instant 0ms Optimistic UI ──
-  const handleBoostScans = useCallback((orderId: string, boostVal: number) => {
-    ReactNativeHapticFeedback.trigger('impactLight', { enableVibrateFallback: true });
-
-    let targetCampTitle = 'Commercial Hydration Batch';
-    let targetBrand = 'Production Partner';
-    let targetLoc = currentUser?.city || '';
-
-    // 1. Instant 0ms Optimistic Update (Swiggy / Zomato instant feedback)
-    setOrders((prev) =>
-      prev.map((ord) => {
-        if (ord.id === orderId) {
-          targetCampTitle = ord.campaign;
-          targetBrand = ord.brand;
-          targetLoc = ord.location;
-          const newBottled = Math.min(ord.quantityNum, ord.bottledNum + boostVal);
-          const isDone = newBottled >= ord.quantityNum;
-          return {
-            ...ord,
-            bottledNum: newBottled,
-            status: isDone ? 'COMPLETED' : 'BOTTLING',
-          };
-        }
-        return ord;
-      })
-    );
-
-    const activeRate = CONFIG.PLANT_RATE_PER_CAN ?? 0;
-    setBottledDispatchedCans((prev) => prev + boostVal);
-    setBottlingCommissionTotal((prev) => prev + boostVal * activeRate);
-
-    // 2. Optimistically update Settlement records dynamically!
-    const todayStr = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-    setLedgerRecords((prev) => {
-      const existingIdx = prev.findIndex(
-        (r) => r.deliveryDate === todayStr && (r.campaignTitle === targetCampTitle || r.id.includes(orderId.slice(-6)))
-      );
-      if (existingIdx >= 0) {
-        const updated = [...prev];
-        const cur = updated[existingIdx];
-        updated[existingIdx] = {
-          ...cur,
-          bottlesCount: cur.bottlesCount + boostVal,
-          commission: cur.commission + boostVal * activeRate,
-        };
-        return updated;
-      } else {
-        const newRecord: SettlementRecord = {
-          id: `SET_LIVE_${orderId.slice(-4)}_${Date.now().toString().slice(-4)}`,
-          campaignTitle: targetCampTitle,
-          brandName: targetBrand,
-          bottlesCount: boostVal,
-          commission: boostVal * activeRate,
-          deliveryDate: todayStr,
-          deliveryTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          locationTitle: targetLoc ? `${targetLoc} Bottling Facility` : 'Bottling Facility',
-          gpsCoords: 'GPS coordinates not recorded',
-          ipAddress: 'Not recorded',
-          settlementStatus: 'SETTLED',
-        };
-        return [newRecord, ...prev];
-      }
-    });
-
-    triggerToast(`+${boostVal.toLocaleString()} cans recorded!`, 'Great work! Keep it going.', {
-      highlight: `+${boostVal.toLocaleString()}`,
-      isCelebration: true,
-    });
-
-    // 3. Background non-blocking network sync
-    plantApi.bulkSimulateScans(orderId, boostVal).catch(() => {});
-  }, [triggerToast]);
-
   // ── Real Camera & Vision Code Burst Scanner Handlers (Web Parity) ──
   const handleRealQrScanned = useCallback(
     async (scannedCode: string) => {
@@ -1422,7 +1300,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         const activeCamp = selectedScanCampaign || (orders && orders.length > 0 ? orders[0] : null);
         const cleanQr = extractCleanQrId(scannedCode) || String(scannedCode).trim();
         if (!cleanQr) return;
-        const canonicalUrl = toCanonicalQrUrl(scannedCode);
+        const canonicalUrl = extractCleanQrId(scannedCode);
 
         // Single Source of Truth: Prevent duplicate counting if canonical QR URL was already scanned
         if (scannedQrUrlsRef.current.has(canonicalUrl)) {
@@ -1431,7 +1309,6 @@ export function PlantDashboardScreen({ navigation }: any) {
             already_scanned: true,
             is_rescan: true,
             can_id: cleanQr,
-            qr_url: canonicalUrl,
           };
         }
 
@@ -1476,7 +1353,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           qr_id: cleanQr,
           campaign_id: activeCamp?.id || undefined,
           // No plant_id: the server takes the plant from the signed-in account.
-          plant_name: (activeCamp as any)?.plant_name || plantProfileName || currentUser?.fullName || 'Water Plant Facility',
+          plant_name: (activeCamp as any)?.plant_name || plantProfileName || currentUser?.fullName || '',
           location_name: activeCamp?.location || currentUser?.city || undefined,
           latitude: snapshotLoc.latitude,
           longitude: snapshotLoc.longitude,
@@ -1485,7 +1362,7 @@ export function PlantDashboardScreen({ navigation }: any) {
 
         let serverRes: any = null;
         try {
-          serverRes = await plantApi.scanQr(scanPayload);
+          serverRes = await scansApi.create(scanPayload);
         } catch (apiErr: any) {
           // If campaign mismatch or 400, retry without forcing campaign_id so backend matches authentic campaign
           const errCode = apiErr?.response?.data?.code;
@@ -1493,7 +1370,7 @@ export function PlantDashboardScreen({ navigation }: any) {
             try {
               const fallbackPayload = { ...scanPayload };
               delete fallbackPayload.campaign_id;
-              serverRes = await plantApi.scanQr(fallbackPayload);
+              serverRes = await scansApi.create(fallbackPayload);
             } catch (retryErr: any) {
               const isDupRetry =
                 retryErr?.response?.status === 409 ||
@@ -1602,7 +1479,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           id: logKey,
           campaignId: resCampaignId,
           campaignTitle: resCampaignTitle,
-          brandName: activeCamp?.brand || 'Offfline Verified',
+          brandName: activeCamp?.brand || '',
           bottlesCount: 1,
           commission: activeRate,
           deliveryDate: todayDateStr,
@@ -1623,20 +1500,6 @@ export function PlantDashboardScreen({ navigation }: any) {
       }
     },
     [selectedScanCampaign, orders, currentUser, plantProfileName, getScanFix, bottledDispatchedCans, campaignsLookup, triggerToast]
-  );
-
-  const handleSimulateBulkPlant = useCallback(
-    async (amount: number) => {
-      const activeCamp = selectedScanCampaign || orders[0];
-      for (let i = 0; i < amount; i++) {
-        const generatedQrId = `WA-PLT-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 8999 + 1000)}`;
-        await handleRealQrScanned(generatedQrId);
-        if (i < amount - 1) {
-          await new Promise((r) => setTimeout(r, 60));
-        }
-      }
-    },
-    [selectedScanCampaign, orders, handleRealQrScanned]
   );
 
   const handleCompleteScanSession = useCallback((totalScannedInSession: number) => {
@@ -1664,7 +1527,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         : '';
 
       await Promise.all([
-        plantApi.updateProfile({
+        profileApi.update({
           name: plantProfileName,
           isi_number: plantIsiNumber,
           address: plantAddress,
@@ -1672,7 +1535,7 @@ export function PlantDashboardScreen({ navigation }: any) {
         }).catch(() => null),
         ...(Number.isFinite(cleanCapacityNumber) && cleanCapacityNumber > 0
           ? [
-              plantApi.saveCapacity({
+              waterPlantApi.saveCapacity({
                 min_capacity: currentUser?.plant_profile?.min_capacity ?? 0,
                 max_capacity: cleanCapacityNumber,
                 has_inhouse_printer: false,
@@ -1930,8 +1793,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                       (rawCampTitle && campaignsLookup[rawCampTitle]) ||
                       (rawCampTitle && campaignsLookup[rawCampTitle.toLowerCase()]) ||
                       orders.find((o) => o.id === item.campaignId)?.campaign ||
-                      orders[0]?.campaign ||
-                      'Verified Can';
+                      orders[0]?.campaign || '';
 
                   return (
                     <View key={item.id || idx} style={styles.recentScanItemRow}>
@@ -1949,7 +1811,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                         </View>
                       </View>
                       <Text style={styles.recentScanTimeText}>
-                        {item.deliveryTime || 'Just now'}
+                        {item.deliveryTime || ''}
                       </Text>
                     </View>
                   );
@@ -1994,12 +1856,11 @@ export function PlantDashboardScreen({ navigation }: any) {
         }}
         onComplete={handleCompleteScanSession}
         onScan={handleRealQrScanned}
-        onSimulateBulk={handleSimulateBulkPlant}
         onPerformLiveScan={handlePerformLiveScan}
         title="Live Scanner"
         activeCampaignTitle={selectedScanCampaign ? selectedScanCampaign.campaign : 'All-Batch Can Verification'}
         activeCampaignBrand={selectedScanCampaign ? selectedScanCampaign.brand : undefined}
-        isPlant={true}
+        isWaterPlant={true}
       />
 
       {/* ── MODAL 3: EDIT PLANT FACILITY PROFILE (Optimized Non-Scrollable Apple Layout) ── */}
@@ -2022,7 +1883,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                     <Factory color="#0284C7" size={19} strokeWidth={2.2} />
                   </View>
                   <View style={styles.modalHeaderTitleCol}>
-                    <Text style={styles.profileModalTitle}>Edit Plant Facility Profile</Text>
+                    <Text style={styles.profileModalTitle}>Edit Water Water Plant Facility Profile</Text>
                     <Text style={styles.profileModalSubtitle}>Licensing specs & output capacity</Text>
                   </View>
                 </View>
@@ -2157,7 +2018,7 @@ export function PlantDashboardScreen({ navigation }: any) {
           <View style={styles.userMenuCard}>
             <View style={styles.userMenuEmailBox}>
               <Text style={styles.userMenuName}>{plantProfileName}</Text>
-              <Text style={styles.userMenuEmail}>{currentUser?.email || 'mfr@offfline.in'}</Text>
+              <Text style={styles.userMenuEmail}>{currentUser?.email}</Text>
             </View>
 
             <NativePressable
@@ -2327,7 +2188,7 @@ export function PlantDashboardScreen({ navigation }: any) {
                         {displayTitle}
                       </Text>
                       <Text style={styles.statementSheetRef} numberOfLines={1} ellipsizeMode="tail">
-                        {currentDetailOrder.brand || 'Brand Partner'}
+                        {currentDetailOrder.brand || ''}
                       </Text>
                     </View>
                   </View>

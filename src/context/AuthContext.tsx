@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import { User, UserRole } from '../types';
 import { SecureStorage } from '../utils/secureStorage';
 import { authApi } from '../api/auth';
@@ -6,7 +6,8 @@ import { setUnauthorizedHandler } from '../api/client';
 import apiCache from '../api/cache';
 import { normalizeApiError } from '../utils/apiError';
 import { clearPincodeCache } from '../api/pincode';
-import { clearAuthenticatedRuntimeConfig, hydrateRuntimeConfig } from '../constants/config';
+import { clearBootstrap, getBootstrapState, subscribeBootstrap, adoptBootstrapSession } from '../store/bootstrapStore';
+import { clearAuthenticatedRuntimeConfig } from '../constants/config';
 import { resetClockCache } from '../services/clockService';
 import { startRealtimeSync, stopRealtimeSync } from '../services/realtimeClient';
 
@@ -33,6 +34,7 @@ export function isSupportedMobileRole(role: unknown): role is 'WATER_PLANT' | 'D
 
 function clearAllSessionState() {
   stopRealtimeSync();
+  clearBootstrap();
   apiCache.bumpSessionGeneration();
   clearPincodeCache();
   resetClockCache();
@@ -67,8 +69,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
 
       if (savedToken) {
-        const res = await authApi.me();
-        const fetchedUser = res.data?.user || res.data?.profile;
+        // One request restores the session and brings the first-screen data (bootstrap); `/me` is the fallback.
+        const bootUser = await adoptBootstrapSession().catch((e: any) => {
+          if (e?.response?.status && e.response.status < 500) throw e;
+          return null;
+        });
+        const res = bootUser ? { data: { user: bootUser } } : await authApi.me();
+        const fetchedUser = (res.data as any)?.user || (res.data as any)?.profile;
         if (fetchedUser) {
           if (!isSupportedMobileRole(fetchedUser.role)) {
             clearAllSessionState();
@@ -83,7 +90,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setToken(savedToken);
           setUser(fetchedUser);
           setRole(fetchedRole);
-          hydrateRuntimeConfig({ authToken: savedToken }).catch(() => {});
           startRealtimeSync();
           return;
         }
@@ -158,7 +164,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setToken(res.data.token);
         setUser(u);
         setRole(u.role);
-        hydrateRuntimeConfig({ authToken: res.data.token }).catch(() => {});
         startRealtimeSync();
         return { success: true };
       }
@@ -196,28 +201,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (e) {}
   }, []);
 
-  const permissions = useMemo(() => {
-    if (user && Array.isArray(user.permissions)) return user.permissions;
-    if (user?.capabilities && typeof user.capabilities === 'object') {
-      return Object.entries(user.capabilities)
-        .filter(([, allowed]) => Boolean(allowed))
-        .map(([key]) => key);
-    }
-    return [];
-  }, [user]);
-
-  const hasPermission = useCallback(
-    (permission: string) => {
-      if (user?.capabilities && permission in user.capabilities) {
-        return Boolean(user.capabilities[permission]);
-      }
-      if (user && Array.isArray(user.permissions)) {
-        return user.permissions.includes(permission);
-      }
-      return true;
-    },
-    [user]
+  // Permissions are owned by the backend (bootstrap.permissions); nothing is derived or defaulted here.
+  const bootstrapPermissions = useSyncExternalStore(subscribeBootstrap, () => getBootstrapState().data?.permissions, () => undefined);
+  const permissions = useMemo(
+    () => (Array.isArray(bootstrapPermissions) ? bootstrapPermissions : []),
+    [bootstrapPermissions]
   );
+
+  const hasPermission = useCallback((permission: string) => permissions.includes(permission), [permissions]);
 
   const contextValue = useMemo(
     () => ({

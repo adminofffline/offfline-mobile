@@ -43,8 +43,8 @@ api.interceptors.request.use(
 );
 
 const publicAuthRoutes = new Set([
-  '/auth/login', '/auth/register', '/auth/send-otp', '/auth/verify-otp',
-  '/auth/forgot-password', '/auth/reset-password', '/auth/refresh-token', '/auth/logout',
+  '/auth/login', '/auth/register', '/auth/otp', '/auth/otp/verify',
+  '/auth/password/forgot', '/auth/password/reset', '/auth/refresh', '/auth/logout',
 ]);
 
 let refreshInFlight: { accessToken: string; promise: Promise<string | null> } | null = null;
@@ -72,7 +72,7 @@ async function renewAccessToken(accessToken: string): Promise<string | null> {
   if (refreshToken) {
     try {
       const { data } = await axios.post(
-        `${CONFIG.API_BASE_URL}/auth/refresh-token`,
+        `${CONFIG.API_BASE_URL}/auth/refresh`,
         { refresh_token: refreshToken },
         { timeout: CONFIG.REQUEST_TIMEOUT_MS, headers: await deviceHeaders().catch(() => ({})) },
       );

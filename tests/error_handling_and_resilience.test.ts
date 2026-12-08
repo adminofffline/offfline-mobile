@@ -164,7 +164,7 @@ test('7. Architecture verification: error boundaries, ErrorScreen statuses, 404 
 
   for (const nav of [
     'src/navigation/AuthNavigator.tsx',
-    'src/navigation/PlantNavigator.tsx',
+    'src/navigation/WaterPlantNavigator.tsx',
     'src/navigation/DistributorNavigator.tsx',
   ]) {
     const content = read(nav);
@@ -180,7 +180,7 @@ test('7. Architecture verification: error boundaries, ErrorScreen statuses, 404 
     assert.equal(errorScreen.includes(kind), true, `ErrorScreen must handle ${kind}`);
   }
 
-  const plantDash = read('src/screens/plant/PlantDashboardScreen.tsx');
+  const plantDash = read('src/screens/water-plant/WaterPlantDashboardScreen.tsx');
   assert.equal(plantDash.includes('TabErrorBoundary'), true);
   assert.equal(plantDash.includes('MetricState'), true);
 
@@ -188,7 +188,7 @@ test('7. Architecture verification: error boundaries, ErrorScreen statuses, 404 
   assert.equal(distDash.includes('TabErrorBoundary'), true);
   assert.equal(distDash.includes('InlineError'), true);
 
-  const plantOut = read('src/screens/plant/PlantOutputScreen.tsx');
+  const plantOut = read('src/screens/water-plant/WaterPlantOutputScreen.tsx');
   assert.equal(plantOut.includes('saveError'), true);
   assert.equal(plantOut.includes('.catch(() => {})'), false, 'PlantOutputScreen must not swallow saveOutput errors');
 });

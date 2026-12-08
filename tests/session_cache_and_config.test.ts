@@ -29,16 +29,16 @@ test('apiCache never includes raw auth tokens in cache keys', () => {
   assert.match(cacheSource, /sessionGeneration/);
 });
 
-test('clockService and config use production-safe /public/health without routine /clock or /test/clock calls', () => {
+test('clockService and config use production-safe /health without routine /clock or /test/clock calls', () => {
   const clockSource = fs.readFileSync('src/services/clockService.ts', 'utf8');
   const configSource = fs.readFileSync('src/constants/config.ts', 'utf8');
-  assert.match(clockSource, /\/public\/health/);
+  assert.match(clockSource, /'\/health'/);
   assert.doesNotMatch(clockSource, /api\.get\(['"]\/clock['"]\)/);
   assert.doesNotMatch(configSource, /['"]\/clock['"]/);
 });
 
 test('dashboards use SSE realtimeClient instead of 4s polling intervals', () => {
-  const plantDash = fs.readFileSync('src/screens/plant/PlantDashboardScreen.tsx', 'utf8');
+  const plantDash = fs.readFileSync('src/screens/water-plant/WaterPlantDashboardScreen.tsx', 'utf8');
   const distDash = fs.readFileSync('src/screens/distributor/DistributorDashboardScreen.tsx', 'utf8');
   assert.doesNotMatch(plantDash, /loadProductionData\([^)]*\)[\s\S]{0,40}4000/);
   assert.doesNotMatch(distDash, /loadProductionData\([^)]*\)[\s\S]{0,40}4000/);

@@ -31,12 +31,12 @@ export const COLORS = {
   slate900: '#111C24',
   slate950: '#0A141A',
 
-  // Plant Facility Theme (Luxury Emerald & Midnight Navy)
-  plantAccent: '#056B4A',
-  plantAccentDark: '#034D35',
-  plantBg: '#ECF7F2',
-  plantBorder: '#A7F3D0',
-  plantText: '#044E35',
+  // Water Plant Facility Theme (Luxury Emerald & Midnight Navy)
+  waterPlantAccent: '#056B4A',
+  waterPlantAccentDark: '#034D35',
+  waterPlantBg: '#ECF7F2',
+  waterPlantBorder: '#A7F3D0',
+  waterPlantText: '#044E35',
 
   // Distributor Hub Theme (Midnight Navy & Warm Sand)
   distributorAccent: '#111C24',

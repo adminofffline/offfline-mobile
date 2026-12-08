@@ -22,23 +22,24 @@ import {
 } from 'lucide-react-native';
 import { Alert } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
-import { plantApi } from '../../api/plant';
+import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { waterPlantApi } from '../../api/waterPlant';
 import apiCache from '../../api/cache';
-import { PlantDailyOutputEntry } from '../../types';
+import { WaterPlantDailyOutputEntry } from '../../types';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/theme';
 import { Header } from '../../components/Header';
 import { UserMenuModal } from '../../components/UserMenuModal';
-import { PlantProfileModal } from './PlantProfileModal';
+import { WaterPlantProfileModal } from './WaterPlantProfileModal';
 import { NativePressable } from '../../components/common/NativePressable';
 import { ScreenSkeleton } from '../../components/common/SkeletonLoader';
 import { ErrorState, InlineError, EmptyState, MetricState } from '../../components/common/DataStates';
 import { normalizeApiError } from '../../utils/apiError';
 
-export const PlantOutputScreen: React.FC = () => {
-  const cachedEntry = apiCache.get<any>('manufacturer_output');
+export const WaterPlantOutputScreen: React.FC = () => {
+  const cachedEntry = apiCache.get<any>('daily_output');
   const cachedEntries = cachedEntry?.data?.entries || [];
 
-  const [entries, setEntries] = useState<PlantDailyOutputEntry[]>(
+  const [entries, setEntries] = useState<WaterPlantDailyOutputEntry[]>(
     Array.isArray(cachedEntries) ? cachedEntries : []
   );
   const [loading, setLoading] = useState(!cachedEntry);
@@ -61,8 +62,8 @@ export const PlantOutputScreen: React.FC = () => {
     }
     setLoadError(null);
     try {
-      const res = await plantApi.getOutput(forceRefresh);
-      const list = res?.data?.entries || res?.data;
+      const seeded = forceRefresh ? undefined : getBootstrapDashboardKey<any[]>('daily_outputs');
+      const list = Array.isArray(seeded) ? seeded : (await waterPlantApi.getOutput(forceRefresh))?.data?.daily_outputs;
       if (Array.isArray(list)) {
         setEntries(list);
       }
@@ -89,27 +90,22 @@ export const PlantOutputScreen: React.FC = () => {
     setIsSaving(true);
     setSaveError(null);
     try {
-      const res = await plantApi.saveOutput({
+      const res = await waterPlantApi.saveOutput({
         date: formDate,
         cans_filled: cansFilled,
         stickers_applied: stickersApplied,
         batch_notes: formNotes || null,
       });
 
-      const savedEntry: PlantDailyOutputEntry = res?.data?.entry || {
-        id: res?.data?.id || `log_${Date.now()}`,
-        date: formDate,
-        cans_filled: cansFilled,
-        stickers_applied: stickersApplied,
-        batch_notes: formNotes || null,
-        status: res?.data?.status || 'VERIFIED',
-      };
+      // The server returns the saved record; patch the list with it and only refetch if it did not.
+      const savedEntry: WaterPlantDailyOutputEntry | undefined = res?.data?.output || res?.data?.entry;
 
       try {
         ReactNativeHapticFeedback.trigger('notificationSuccess', { enableVibrateFallback: true });
       } catch (e) {}
 
-      setEntries((prev) => [savedEntry, ...prev]);
+      if (savedEntry) setEntries((prev) => [savedEntry, ...prev]);
+      else loadData(true);
       setFormCansFilled('');
       setFormStickersApplied('');
       setFormNotes('');
@@ -157,13 +153,13 @@ export const PlantOutputScreen: React.FC = () => {
 
             {/* Metric Summary Cards */}
             <View style={styles.metricsGrid}>
-              <View style={[styles.metricCard, { borderLeftColor: COLORS.plantAccent }]}>
+              <View style={[styles.metricCard, { borderLeftColor: COLORS.waterPlantAccent }]}>
                 <Text style={styles.metricLabel}>TOTAL CANS FILLED</Text>
                 <MetricState
                   loading={loading && entries.length === 0}
                   error={entries.length === 0 ? loadError : null}
                   value={loadError && entries.length === 0 ? null : totalCans.toLocaleString()}
-                  valueStyle={[styles.metricValue, { color: COLORS.plantAccent }]}
+                  valueStyle={[styles.metricValue, { color: COLORS.waterPlantAccent }]}
                 />
                 <Text style={styles.metricSub}>Bottled Output</Text>
               </View>
@@ -214,7 +210,7 @@ export const PlantOutputScreen: React.FC = () => {
             <View style={styles.logNumbersRow}>
               <View style={styles.numBox}>
                 <Text style={styles.numLabel}>Cans Filled</Text>
-                <Text style={[styles.numVal, { color: COLORS.plantAccent }]}>
+                <Text style={[styles.numVal, { color: COLORS.waterPlantAccent }]}>
                   {(item.cans_filled || 0).toLocaleString()}
                 </Text>
               </View>
@@ -253,7 +249,7 @@ export const PlantOutputScreen: React.FC = () => {
             <View style={styles.modalCard}>
               <View style={styles.modalHeader}>
                 <View style={styles.modalTitleRow}>
-                  <Droplets size={20} color={COLORS.plantAccent} />
+                  <Droplets size={20} color={COLORS.waterPlantAccent} />
                   <Text style={styles.modalTitle}>Log Daily Bottling Output</Text>
                 </View>
                 <NativePressable
@@ -344,7 +340,7 @@ export const PlantOutputScreen: React.FC = () => {
       )}
 
       {showProfileModal && (
-        <PlantProfileModal
+        <WaterPlantProfileModal
           visible={true}
           onClose={() => setShowProfileModal(false)}
         />
@@ -409,7 +405,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   logBtn: {
-    backgroundColor: COLORS.plantAccent,
+    backgroundColor: COLORS.waterPlantAccent,
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: SPACING.xs + 3,
@@ -566,4 +562,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default PlantOutputScreen;
+export default WaterPlantOutputScreen;
