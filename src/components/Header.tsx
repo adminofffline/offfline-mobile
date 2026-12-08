@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bell, MapPin, ShieldCheck, Factory, Truck } from 'lucide-react-native';
-import { useCounters } from '../context/BootstrapContext';
+import { useAccess, useCounters } from '../context/BootstrapContext';
 import { useAuth } from '../context/AuthContext';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../constants/theme';
 
@@ -25,8 +25,8 @@ export const Header: React.FC<HeaderProps> = ({
   const { notificationsUnread } = useCounters();
   const unreadCount = unreadNotificationsCount ?? notificationsUnread;
   const insets = useSafeAreaInsets();
-  const { user, role } = useAuth();
-  const isWaterPlant = role === 'WATER_PLANT';
+  const { user } = useAuth();
+  const isWaterPlant = useAccess().surface === 'plant';
 
   const defaultTitle = isWaterPlant
     ? (user?.plantName || user?.companyName || user?.fullName || '')

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../context/AuthContext';
+import { useAccess } from '../context/BootstrapContext';
 import { authApi } from '../api/auth';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../constants/theme';
 import { CONFIG } from '../constants/config';
@@ -42,8 +43,8 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
   onClose,
   onOpenProfile,
 }) => {
-  const { user, role, signOut } = useAuth();
-  const isWaterPlant = role === 'WATER_PLANT';
+  const { user, signOut } = useAuth();
+  const isWaterPlant = useAccess().surface === 'plant';
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');

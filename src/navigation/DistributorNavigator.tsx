@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { DistributorDashboardScreen } from '../screens/distributor/DistributorDashboardScreen';
 import { NotificationsScreen } from '../screens/shared/NotificationsScreen';
 import { ErrorScreen } from '../components/common/ErrorScreen';
+import { useAccess } from '../context/BootstrapContext';
 import { TabErrorBoundary } from '../components/common/TabErrorBoundary';
 
 const Stack = createNativeStackNavigator();
@@ -32,10 +33,12 @@ const DistributorNotFoundScreen: React.FC<{ navigation: any }> = ({ navigation }
 );
 
 export function DistributorNavigator() {
+  // Screens are registered from the backend's navigation for this role (bootstrap.navigation).
+  const access = useAccess();
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="DistributorMain" component={WrappedDistributorDashboard} />
-      <Stack.Screen name="Notifications" component={WrappedNotifications} />
+      {access.nav('notifications') && <Stack.Screen name="Notifications" component={WrappedNotifications} />}
       <Stack.Screen name="NotFound" component={DistributorNotFoundScreen} />
     </Stack.Navigator>
   );

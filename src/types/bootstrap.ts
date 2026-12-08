@@ -25,6 +25,7 @@ export interface BootstrapPayload {
   generated_at?: string;
   session?: { id?: string; role?: UserRole; name?: string; email?: string; status?: string; avatar_url?: string; company_name?: string } | SectionError;
   permissions?: string[] | SectionError;
+  route_access?: string[] | SectionError;
   navigation?: BootstrapNavItem[] | SectionError;
   home?: { key: string } | SectionError;
   labels?: Record<string, Record<string, BootstrapLabel>> | SectionError;

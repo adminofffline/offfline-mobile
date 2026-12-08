@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
+import { useAccess } from '../context/BootstrapContext';
 import { AuthNavigator } from './AuthNavigator';
 import { WaterPlantNavigator } from './WaterPlantNavigator';
 import { DistributorNavigator } from './DistributorNavigator';
@@ -20,7 +21,8 @@ const LINKING_CONFIG = {
 };
 
 export function RootNavigator() {
-  const { user, token, role, loading, sessionError, retrySession, signOut } = useAuth();
+  const { user, token, loading, sessionError, retrySession, signOut } = useAuth();
+  const { surface } = useAccess();
   const [maintenanceMode, setMaintenanceMode] = useState(CONFIG.MAINTENANCE_MODE);
 
   useEffect(() => {
@@ -66,9 +68,9 @@ export function RootNavigator() {
           <WaitingForApprovalScreen />
         ) : user.status === 'Rejected' ? (
           <RegistrationRejectedScreen />
-        ) : role === 'DISTRIBUTOR' ? (
+        ) : surface === 'distributor' ? (
           <DistributorNavigator />
-        ) : role === 'WATER_PLANT' ? (
+        ) : surface === 'plant' ? (
           <WaterPlantNavigator />
         ) : (
           <ErrorScreen

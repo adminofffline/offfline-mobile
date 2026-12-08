@@ -32,6 +32,7 @@ import {
   Camera as CameraIcon,
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { scansApi } from '../../api/scans';
 import { SoundService } from '../../utils/soundService';
@@ -55,9 +56,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
   campaignTitle,
   onScanSuccess,
 }) => {
-  const { user, role } = useAuth();
+  const { user } = useAuth();
   const { location, getCurrentPosition } = useLocation();
-  const isWaterPlant = role === 'WATER_PLANT';
+  const isWaterPlant = useAccess().surface === 'plant';
 
   const [cameraPosition, setCameraPosition] = useState<'back' | 'front'>('back');
   const device = useCameraDevice(cameraPosition);

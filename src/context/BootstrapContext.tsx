@@ -11,6 +11,8 @@ import {
 } from '../store/bootstrapStore';
 import { subscribeRealtime } from '../services/realtimeClient';
 import { isSectionError } from '../types/bootstrap';
+import { createAccess } from '../utils/access';
+import type { Access } from '../utils/access';
 import type { BootstrapLabel, BootstrapPayload, BootstrapSectionName } from '../types/bootstrap';
 
 /**
@@ -27,7 +29,9 @@ export const BootstrapProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       clearBootstrap();
       return;
     }
-    loadBootstrap({ force: true }).catch(() => {});
+    // Already fetched from the network this session (sign-in / restore): nothing to do. Served from the
+    // persisted cache: revalidate now with the cached ETag.
+    loadBootstrap({ force: getBootstrapState().source !== 'network' }).catch(() => {});
   }, [signedIn, user?._id]);
 
   useEffect(() => {
@@ -72,10 +76,13 @@ export function useBootstrapSection<K extends BootstrapSectionName>(section: K) 
   };
 }
 
-/** Authorization shown in the UI comes from the backend; the backend still re-checks every request. */
-export function usePermission(permission: string): boolean {
-  const { data: permissions } = useBootstrapSection('permissions');
-  return Array.isArray(permissions) && permissions.includes(permission);
+/**
+ * The one access helper (utils/access): `can(permission)`, `route('METHOD /path')`, `nav(key)`, `surface`.
+ * Authorization shown in the UI comes from the backend; the backend still re-checks every request.
+ */
+export function useAccess(): Access {
+  const { data } = useStore();
+  return useMemo(() => createAccess(data), [data]);
 }
 
 export function useLabels(group: string): Record<string, BootstrapLabel> {

@@ -1,12 +1,14 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
-import { User, UserRole } from '../types';
+import { User } from '../types';
 import { SecureStorage } from '../utils/secureStorage';
 import { authApi } from '../api/auth';
 import { setUnauthorizedHandler } from '../api/client';
 import apiCache from '../api/cache';
 import { normalizeApiError } from '../utils/apiError';
 import { clearPincodeCache } from '../api/pincode';
-import { clearBootstrap, getBootstrapState, subscribeBootstrap, adoptBootstrapSession } from '../store/bootstrapStore';
+import { purgeBootstrap, getBootstrapState, subscribeBootstrap, adoptBootstrapSession, hydrateBootstrapFromCache, loadBootstrap } from '../store/bootstrapStore';
+import { createAccess } from '../utils/access';
+import { isSectionError } from '../types/bootstrap';
 import { clearAuthenticatedRuntimeConfig } from '../constants/config';
 import { resetClockCache } from '../services/clockService';
 import { startRealtimeSync, stopRealtimeSync } from '../services/realtimeClient';
@@ -14,9 +16,6 @@ import { startRealtimeSync, stopRealtimeSync } from '../services/realtimeClient'
 interface AuthContextType {
   user: User | null;
   token: string | null;
-  role: UserRole | null;
-  permissions: string[];
-  hasPermission: (permission: string) => boolean;
   loading: boolean;
   sessionError: string | null;
   retrySession: () => Promise<void>;
@@ -28,23 +27,25 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-export function isSupportedMobileRole(role: unknown): role is 'WATER_PLANT' | 'DISTRIBUTOR' {
-  return role === 'WATER_PLANT' || role === 'DISTRIBUTOR';
+const MOBILE_ONLY_MESSAGE = 'This mobile app is exclusively for Water Plant and Distributor operations. Please use the Web portal for other accounts.';
+
+/** The mobile app serves a session only when the backend's bootstrap gives it an operator surface. */
+function isMobileSession(): boolean {
+  return createAccess(getBootstrapState().data).surface !== null;
 }
 
-function clearAllSessionState() {
+function clearAllSessionState(): Promise<void> {
   stopRealtimeSync();
-  clearBootstrap();
   apiCache.bumpSessionGeneration();
   clearPincodeCache();
   resetClockCache();
   clearAuthenticatedRuntimeConfig();
+  return purgeBootstrap();
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [role, setRole] = useState<UserRole | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const isAuthenticatingRef = useRef(false);
@@ -53,12 +54,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await authApi.logout().catch(() => {});
     } catch (e) {}
-    clearAllSessionState();
+    await clearAllSessionState();
     await SecureStorage.clearSession();
     apiCache.clear();
     setUser(null);
     setToken(null);
-    setRole(null);
     setSessionError(null);
   }, []);
 
@@ -69,7 +69,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedToken = SecureStorage.getCachedToken() || (await SecureStorage.getToken());
 
       if (savedToken) {
-        // One request restores the session and brings the first-screen data (bootstrap); `/me` is the fallback.
+        // Cold start: render from the persisted bootstrap, then revalidate (BootstrapProvider sends If-None-Match).
+        const cachedUser = await hydrateBootstrapFromCache();
+        if (cachedUser && isMobileSession()) {
+          await SecureStorage.setUser(cachedUser);
+          setToken(savedToken);
+          setUser(cachedUser as User);
+          startRealtimeSync();
+          return;
+        }
+        if (cachedUser) await clearAllSessionState();
+
+        // No usable cache: one request restores the session and brings the first-screen data; `/me` is the fallback.
         const bootUser = await adoptBootstrapSession().catch((e: any) => {
           if (e?.response?.status && e.response.status < 500) throw e;
           return null;
@@ -77,30 +88,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const res = bootUser ? { data: { user: bootUser } } : await authApi.me();
         const fetchedUser = (res.data as any)?.user || (res.data as any)?.profile;
         if (fetchedUser) {
-          if (!isSupportedMobileRole(fetchedUser.role)) {
-            clearAllSessionState();
+          if (bootUser && !isMobileSession()) {
+            await clearAllSessionState();
             await SecureStorage.clearSession();
             setUser(null);
             setToken(null);
-            setRole(null);
             return;
           }
-          const fetchedRole: UserRole = fetchedUser.role;
           await SecureStorage.setUser(fetchedUser);
           setToken(savedToken);
           setUser(fetchedUser);
-          setRole(fetchedRole);
           startRealtimeSync();
           return;
         }
       }
     } catch (err: any) {
       if ([401, 403].includes(err?.response?.status)) {
-        clearAllSessionState();
+        await clearAllSessionState();
         await SecureStorage.clearSession();
         setUser(null);
         setToken(null);
-        setRole(null);
       } else {
         setSessionError(err?.response?.data?.message || 'Unable to reach Offfline servers. Check your connection and retry.');
       }
@@ -119,7 +126,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       clearAllSessionState();
       setUser(null);
       setToken(null);
-      setRole(null);
     });
     restoreSession();
     return () => {
@@ -145,25 +151,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const res = await authApi.login(payload);
       if (res.data?.token && res.data?.user) {
-        const u = res.data.user;
-
-        if (!isSupportedMobileRole(u.role)) {
-          return {
-            success: false,
-            message: 'This mobile app is exclusively for Water Plant and Distributor operations. Please use the Web portal for other accounts.',
-          };
-        }
-
-        clearAllSessionState();
+        await clearAllSessionState();
         await SecureStorage.setToken(res.data.token);
         if (res.data.refreshToken || res.data.refresh_token) {
           await SecureStorage.setRefreshToken(res.data.refreshToken || res.data.refresh_token);
         }
+
+        // The bootstrap decides whether this account belongs in the mobile app and carries its session.
+        let sessionUser: any = null;
+        try {
+          sessionUser = await adoptBootstrapSession();
+        } catch (e) {
+          await clearAllSessionState();
+          await SecureStorage.clearSession();
+          return { success: false, message: normalizeApiError(e).message };
+        }
+        if (!isMobileSession()) {
+          await clearAllSessionState();
+          await SecureStorage.clearSession();
+          return { success: false, message: MOBILE_ONLY_MESSAGE };
+        }
+        const u = sessionUser || res.data.user;
         await SecureStorage.setUser(u);
 
         setToken(res.data.token);
         setUser(u);
-        setRole(u.role);
         startRealtimeSync();
         return { success: true };
       }
@@ -190,33 +202,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
+  // The session user is part of the bootstrap; a profile refresh is one conditional bootstrap revalidation.
   const refreshProfile = useCallback(async () => {
     try {
-      const res = await authApi.me();
-      if (res.data?.user || res.data?.profile) {
-        const fetched = res.data.user || res.data.profile;
-        setUser(fetched);
-        await SecureStorage.setUser(fetched);
-      }
+      await loadBootstrap({ force: true });
     } catch (e) {}
   }, []);
 
-  // Permissions are owned by the backend (bootstrap.permissions); nothing is derived or defaulted here.
-  const bootstrapPermissions = useSyncExternalStore(subscribeBootstrap, () => getBootstrapState().data?.permissions, () => undefined);
-  const permissions = useMemo(
-    () => (Array.isArray(bootstrapPermissions) ? bootstrapPermissions : []),
-    [bootstrapPermissions]
-  );
-
-  const hasPermission = useCallback((permission: string) => permissions.includes(permission), [permissions]);
+  // Keep `user` in step with bootstrap.session whenever a revalidation delivers a new one.
+  const bootstrapSession = useSyncExternalStore(subscribeBootstrap, () => getBootstrapState().data?.session, () => undefined);
+  useEffect(() => {
+    if (!token || !bootstrapSession || isSectionError(bootstrapSession)) return;
+    setUser((prev) => (prev === (bootstrapSession as unknown as User) ? prev : (bootstrapSession as unknown as User)));
+    SecureStorage.setUser(bootstrapSession).catch(() => {});
+  }, [token, bootstrapSession]);
 
   const contextValue = useMemo(
     () => ({
       user,
       token,
-      role,
-      permissions,
-      hasPermission,
       loading,
       sessionError,
       retrySession,
@@ -225,7 +229,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateProfile,
       refreshProfile,
     }),
-    [user, token, role, permissions, hasPermission, loading, sessionError, retrySession, signIn, signOut, updateProfile, refreshProfile]
+    [user, token, loading, sessionError, retrySession, signIn, signOut, updateProfile, refreshProfile]
   );
 
   return (

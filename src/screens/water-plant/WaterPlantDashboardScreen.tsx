@@ -56,6 +56,7 @@ import {
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
 import { profileApi } from '../../api/profile';
@@ -831,6 +832,8 @@ const WaterPlantDateSettlementGroupCard = React.memo(({
 
 export function WaterPlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
+  // Scanning is offered only when the backend lists POST /scans for this role (bootstrap.route_access).
+  const canScan = useAccess().route('POST /scans');
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
   // Codes whose scan request is running. Different cans verify in parallel (rapid scanning);
@@ -1824,6 +1827,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
       </ScrollView>
 
       {/* ── Floating Center Scan Orb Bar ── */}
+      {canScan && (
       <View style={styles.bottomFloatingContainer}>
         <NativePressable
           style={styles.floatingScanOrb}
@@ -1845,6 +1849,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
           <Text style={styles.floatingScanOrbText}>Quick Scan</Text>
         </NativePressable>
       </View>
+      )}
 
 
       {/* ── MODAL 1: LAZY DASHBOARD QR SCANNER WITH LIVE SERVER SYNC ── */}

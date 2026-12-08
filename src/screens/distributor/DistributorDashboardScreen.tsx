@@ -60,6 +60,7 @@ import {
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
 import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
@@ -623,6 +624,8 @@ const DistributorDateSettlementGroupCard = React.memo(({
 
 export function DistributorDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
+  // Scanning is offered only when the backend lists POST /scans for this role (bootstrap.route_access).
+  const canScan = useAccess().route('POST /scans');
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
   // Codes whose scan request is running. Different cans verify in parallel (rapid scanning);
@@ -766,7 +769,6 @@ export function DistributorDashboardScreen({ navigation }: any) {
           return null;
         }),
       ]);
-      const profileRes = forceRefresh ? await authApi.me().catch(() => null) : null;
 
       if (primaryError && !distRes && !settRes) {
         setLoadError(normalizeApiError(primaryError).message);
@@ -774,7 +776,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         setLoadError(null);
       }
 
-      const u = profileRes?.data?.user || user;
+      const u = user;
       if (u) {
         if (u.companyName || u.fullName) setProfileOrgName(u.companyName || u.fullName);
         if (u.email) setProfileEmail(u.email);
@@ -1298,7 +1300,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <Text style={styles.emptyTitle}>
                   {debouncedSearchQuery.trim() ? 'No scans match your search' : 'No scans found for this date'}
                 </Text>
-                {!isHistoricalScanDay && !debouncedSearchQuery.trim() && (
+                {canScan && !isHistoricalScanDay && !debouncedSearchQuery.trim() && (
                   <NativePressable
                     style={styles.emptyActionBtn}
                     onPress={() => setShowQrModal(true)}
@@ -1486,7 +1488,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
         }}
         activeTab={activeTab}
         onSelectTab={handleTabSelect}
-        onPressCenterScan={() => setShowQrModal(true)}
+        onPressCenterScan={() => { if (canScan) setShowQrModal(true); }}
       />
 
       {showScanCalendar && (

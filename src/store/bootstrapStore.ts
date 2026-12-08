@@ -1,14 +1,16 @@
 import { fetchBootstrap } from '../api/bootstrap';
 import { applyRuntimeConfig } from '../constants/config';
 import { isSectionError } from '../types/bootstrap';
+import { clearBootstrapCache, loadBootstrapCache, saveBootstrapCache } from '../utils/bootstrapCache';
 import type { BootstrapPayload, BootstrapSectionName } from '../types/bootstrap';
 
 /**
- * One in-memory bootstrap store for the whole app (read once, reuse everywhere).
+ * One bootstrap store for the whole app (read once, reuse everywhere).
  *
- * Business data is kept in memory only: this app purges business/user data from unencrypted storage
- * on start (SecureStorage.init), so the payload is not persisted. ETag revalidation (304) still keeps
- * every refresh within a session to a body-less round trip when nothing changed.
+ * The role setup (permissions, route_access, navigation, labels, options, session) is persisted by
+ * utils/bootstrapCache, keyed by user id and version, so a cold start renders from it and then
+ * revalidates with If-None-Match. `dashboard` (business data) and any token/secret are never persisted.
+ * `source` is 'cache' until the network has confirmed or replaced the cached copy.
  */
 export type BootstrapStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -17,9 +19,10 @@ export interface BootstrapState {
   data: BootstrapPayload | null;
   etag: string | null;
   error: string | null;
+  source: 'network' | 'cache' | null;
 }
 
-const EMPTY: BootstrapState = { status: 'idle', data: null, etag: null, error: null };
+const EMPTY: BootstrapState = { status: 'idle', data: null, etag: null, error: null, source: null };
 
 let state: BootstrapState = EMPTY;
 let generation = 0;
@@ -65,18 +68,19 @@ export function loadBootstrap(options?: { force?: boolean }): Promise<void> {
       const result = await fetchBootstrap({ etag: hadData ? state.etag : null });
       if (startGen !== generation) return; // logged out / switched account meanwhile
       if (result.notModified) {
-        setState({ ...state, status: 'ready', error: null });
+        setState({ ...state, status: 'ready', error: null, source: 'network' });
         return;
       }
       if (result.data) {
         applyServerConfig(result.data);
-        setState({ status: 'ready', data: result.data, etag: result.etag, error: null });
+        setState({ status: 'ready', data: result.data, etag: result.etag, error: null, source: 'network' });
+        saveBootstrapCache(result.data, result.etag);
       }
     } catch (err: any) {
       if (startGen !== generation) return;
       const message = err?.normalizedError?.message || err?.response?.data?.message || err?.message || 'Could not load your workspace.';
       // Keep any data we already have; only report an error state when there is nothing to show.
-      setState(hadData ? { ...state, status: 'ready', error: message } : { status: 'error', data: null, etag: null, error: message });
+      setState(hadData ? { ...state, status: 'ready', error: message } : { status: 'error', data: null, etag: null, error: message, source: null });
     } finally {
       inFlight = null;
     }
@@ -96,7 +100,24 @@ export async function adoptBootstrapSession(): Promise<Record<string, any> | nul
   const session = result.data.session;
   if (!session || isSectionError(session)) return null;
   applyServerConfig(result.data);
-  setState({ status: 'ready', data: result.data, etag: result.etag, error: null });
+  setState({ status: 'ready', data: result.data, etag: result.etag, error: null, source: 'network' });
+  saveBootstrapCache(result.data, result.etag);
+  return session as Record<string, any>;
+}
+
+/**
+ * Cold start: restores the persisted bootstrap into memory so the first render needs no network.
+ * Returns the cached session user, or null when nothing usable is cached. The caller then revalidates
+ * (loadBootstrap sends the cached ETag as If-None-Match).
+ */
+export async function hydrateBootstrapFromCache(): Promise<Record<string, any> | null> {
+  const startGen = generation;
+  const cached = await loadBootstrapCache();
+  if (!cached || startGen !== generation) return null;
+  const session = cached.data.session;
+  if (!session || isSectionError(session)) return null;
+  applyServerConfig(cached.data);
+  setState({ status: 'ready', data: cached.data, etag: cached.etag, error: null, source: 'cache' });
   return session as Record<string, any>;
 }
 
@@ -109,7 +130,7 @@ export async function reloadBootstrapSection(section: BootstrapSectionName): Pro
     const merged: BootstrapPayload = { ...(state.data || {}), [section]: (result.data as any)[section] };
     applyServerConfig(merged);
     // The merged payload no longer matches the server's full-payload ETag.
-    setState({ status: 'ready', data: merged, etag: null, error: null });
+    setState({ status: 'ready', data: merged, etag: null, error: null, source: 'network' });
   } catch (err: any) {
     if (startGen !== generation) return;
     const failed: BootstrapPayload = { ...(state.data || {}), [section]: { error: 'SECTION_UNAVAILABLE' } };
@@ -124,10 +145,17 @@ export function patchBootstrapSection<K extends BootstrapSectionName>(section: K
   setState({ ...state, data: next });
 }
 
+/** Drops the in-memory copy only (the persisted cache survives, so a restart can still render from it). */
 export function clearBootstrap() {
   generation += 1;
   inFlight = null;
   setState(EMPTY);
+}
+
+/** Logout / account switch: drops memory and the persisted cache. */
+export function purgeBootstrap(): Promise<void> {
+  clearBootstrap();
+  return clearBootstrapCache();
 }
 
 /**
