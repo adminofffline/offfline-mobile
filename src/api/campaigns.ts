@@ -6,8 +6,8 @@ export const campaignsApi = {
   list: (forceRefresh = false) =>
     apiCache.fetchWithCache('campaigns', () => api.get('/campaigns'), { ttlMs: 30000, forceRefresh }),
   get: (id: string) => api.get(`/campaigns/${id}`),
-  quote: (data: any) => api.post('/campaigns/quote', data),
-  create: async (data: any) => {
+  quote: (data: Record<string, unknown>) => api.post('/campaigns/quote', data),
+  create: async (data: Record<string, unknown>) => {
     const res = await api.post('/campaigns', data);
     apiCache.invalidate(/^campaigns/);
     return res;

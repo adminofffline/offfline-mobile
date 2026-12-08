@@ -120,3 +120,11 @@ mobile/
         ├── secureStorage.ts
         └── soundService.ts
 ```
+
+## Backend-driven model (current)
+
+- API client lives in `src/api/` and targets the single `/api/v1` mount. Role comes from the session; there are no `x-*-id` headers.
+- After login the app calls `GET /api/v1/bootstrap` once (ETag revalidation) via `BootstrapContext`. Permissions, `route_access`, navigation, status labels, options and counters all come from it. The bootstrap payload is cached with `src/utils/bootstrapCache.ts` (Keychain pointer + AsyncStorage payload keyed by user and version).
+- Status text is rendered with `useLabels(group)` (`campaign_stage`, `campaign_status`, `settlement_status`, `work_order_status`, `scan_stage`, `transaction_status`). Do not add inline status maps.
+- Surfaces are chosen from permissions in `src/utils/access.ts`: `plant`, `distributor`, or `admin`. The admin surface is a read-only landing screen (`AdminLandingScreen`); admin tools live in the web portal.
+- Tests: `npm test`.

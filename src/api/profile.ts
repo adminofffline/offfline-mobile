@@ -10,7 +10,7 @@ export const profileApi = {
       { ttlMs: 60000, forceRefresh }
     ),
 
-  update: async (data: any) => {
+  update: async (data: Record<string, unknown>) => {
     const res = await api.put('/profile', data);
     apiCache.invalidate(/^profile_/);
     return res;

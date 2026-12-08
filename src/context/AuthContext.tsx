@@ -27,7 +27,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-const MOBILE_ONLY_MESSAGE = 'This mobile app is exclusively for Water Plant and Distributor operations. Please use the Web portal for other accounts.';
+const MOBILE_ONLY_MESSAGE = 'This account has no mobile experience. Please use the Offfline web portal.';
 
 /** The mobile app serves a session only when the backend's bootstrap gives it an operator surface. */
 function isMobileSession(): boolean {

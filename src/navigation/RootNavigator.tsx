@@ -5,6 +5,7 @@ import { useAccess } from '../context/BootstrapContext';
 import { AuthNavigator } from './AuthNavigator';
 import { WaterPlantNavigator } from './WaterPlantNavigator';
 import { DistributorNavigator } from './DistributorNavigator';
+import { AdminLandingScreen } from '../screens/admin/AdminLandingScreen';
 import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens/auth/StatusScreens';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { ErrorScreen } from '../components/common/ErrorScreen';
@@ -68,6 +69,8 @@ export function RootNavigator() {
           <WaitingForApprovalScreen />
         ) : user.status === 'Rejected' ? (
           <RegistrationRejectedScreen />
+        ) : surface === 'admin' ? (
+          <AdminLandingScreen />
         ) : surface === 'distributor' ? (
           <DistributorNavigator />
         ) : surface === 'plant' ? (
@@ -75,7 +78,7 @@ export function RootNavigator() {
         ) : (
           <ErrorScreen
             status={403}
-            message="This mobile app is exclusively for Water Plant and Distributor operations."
+            message="This account has no mobile experience. Please use the Offfline web portal."
             onReturnDashboard={signOut}
           />
         )}

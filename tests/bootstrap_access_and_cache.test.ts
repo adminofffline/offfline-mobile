@@ -20,7 +20,7 @@ test('access reads permissions, route_access (with :param), navigation and the m
   assert.equal(a.nav('notifications'), true);
   assert.equal(a.surface, 'plant');
   assert.equal(createAccess({ permissions: ['scan:create', 'work-order:confirm'] } as any).surface, 'distributor');
-  assert.equal(createAccess({ permissions: ['scan:create', 'admin:access', 'daily-output:manage'] } as any).surface, null);
+  assert.equal(createAccess({ permissions: ['scan:create', 'admin:access', 'daily-output:manage'] } as any).surface, 'admin');
   assert.equal(createAccess(null).surface, null);
   assert.equal(createAccess({ permissions: { error: 'SECTION_UNAVAILABLE' } } as any).can('x'), false);
 });

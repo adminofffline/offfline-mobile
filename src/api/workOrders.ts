@@ -6,7 +6,7 @@ export const workOrdersApi = {
   list: (forceRefresh = false) =>
     apiCache.fetchWithCache('work_orders', () => api.get('/work-orders'), { ttlMs: 15000, forceRefresh }),
 
-  accept: async (id: string, info?: any) => {
+  accept: async (id: string, info?: Record<string, unknown>) => {
     const res = await api.post(`/work-orders/${id}/accept`, info);
     apiCache.invalidate(/^work_orders/);
     return res;

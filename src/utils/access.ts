@@ -5,7 +5,7 @@ import type { BootstrapPayload } from '../types/bootstrap';
  * backend bootstrap (`permissions`, `route_access`, `navigation`); no role name is compared anywhere.
  * This is presentation gating only: the backend re-checks every request.
  */
-export type MobileSurface = 'plant' | 'distributor';
+export type MobileSurface = 'plant' | 'distributor' | 'admin';
 
 export interface Access {
   /** Backend permission string, e.g. "scan:create". */
@@ -53,9 +53,11 @@ export function createAccess(payload: BootstrapPayload | null | undefined): Acce
     return routes.some((r) => matches(r, wanted));
   };
 
-  // The mobile app serves operators who scan (plant or distributor), never the admin console.
+  // Operators who scan (plant or distributor) get their app; an admin gets a read-only overview
+  // (the admin tools are on the web portal).
   let surface: MobileSurface | null = null;
-  if (can('scan:create') && !can('admin:access')) {
+  if (can('admin:access')) surface = 'admin';
+  else if (can('scan:create')) {
     if (can('daily-output:manage')) surface = 'plant';
     else if (can('work-order:confirm')) surface = 'distributor';
   }

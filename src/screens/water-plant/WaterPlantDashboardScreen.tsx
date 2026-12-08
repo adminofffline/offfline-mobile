@@ -56,7 +56,7 @@ import {
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
-import { useAccess } from '../../context/BootstrapContext';
+import { useAccess, useLabels } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
 import { profileApi } from '../../api/profile';
@@ -463,6 +463,8 @@ interface SettlementRecord {
   gpsCoords?: string;
   ipAddress?: string;
   settlementStatus: 'SETTLED' | 'PROCESSING' | 'PENDING';
+  /** The backend's settlement_status code (rendered through bootstrap labels). */
+  settlementCode?: string;
 }
 
 function formatDynamicScanTime(rawDate?: string | number | Date): string {
@@ -493,6 +495,8 @@ const WaterPlantOrderCardItem = React.memo(({
   onSelect: (order: BottlingOrder) => void;
 }) => {
   const isCompleted = order.status === 'COMPLETED' || order.bottledNum >= order.quantityNum;
+  const woLabels = useLabels('work_order_status');
+  const woText = woLabels[isCompleted ? 'COMPLETED' : 'PENDING']?.label || '';
   const currentBottled = isCompleted ? order.quantityNum : order.bottledNum;
   const progress = Math.min(100, Math.max(0, Math.round((currentBottled / (order.quantityNum || 1)) * 100)));
   const displayTitle = formatCampaignTitle(order.campaign);
@@ -532,7 +536,7 @@ const WaterPlantOrderCardItem = React.memo(({
               isCompleted ? styles.appleStatusTextCompleted : styles.appleStatusTextPending,
             ]}
           >
-            {isCompleted ? 'Completed' : 'Pending'}
+            {woText}
           </Text>
         </View>
       </View>
@@ -603,6 +607,8 @@ const WaterPlantSettlementCardItem = React.memo(({
   onViewModal: (record: SettlementRecord) => void;
 }) => {
   const isSettled = record.settlementStatus === 'SETTLED';
+  const statusLabels = useLabels('settlement_status');
+  const statusText = statusLabels[record.settlementCode || '']?.label || '—';
   const displayTitle = formatCampaignTitle(record.campaignTitle);
   const commVal = Number(record?.commission) || 0;
   const bottlesVal = Number(record?.bottlesCount) || 0;
@@ -663,7 +669,7 @@ const WaterPlantSettlementCardItem = React.memo(({
                   isSettled ? styles.minimalStatusTextSettled : styles.minimalStatusTextPending,
                 ]}
               >
-                {isSettled ? 'Settled' : 'Pending Verification'}
+                {statusText}
               </Text>
             </View>
           </View>
@@ -834,6 +840,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
   const { user, signOut, refreshProfile } = useAuth();
   // Scanning is offered only when the backend lists POST /scans for this role (bootstrap.route_access).
   const canScan = useAccess().route('POST /scans');
+  const settlementLabels = useLabels('settlement_status');
   const { getScanFix, requestPermission } = useLocation();
   const currentUser = user;
   // Codes whose scan request is running. Different cans verify in parallel (rapid scanning);
@@ -1230,7 +1237,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
         const hasValidGps = (typeof s.latitude === 'number' && typeof s.longitude === 'number') || 
                             (s.latitude && s.longitude && !isNaN(Number(s.latitude)) && !isNaN(Number(s.longitude)));
 
-        const scanRate = Number(s.rate_per_unit ?? s.ratePerUnit ?? CONFIG.PLANT_RATE_PER_CAN ?? 0);
+        const scanRate = Number(s.rate_per_unit ?? s.ratePerUnit ?? 0);
         return {
           id: String(s.qr_id || s.qr_code || s.can_id || s.id || `CAN_${idx + 1}`),
           campaignId: sCampId || matchedCamp?.id || (mappedOrders[0]?.id ? String(mappedOrders[0].id) : ''),
@@ -1243,7 +1250,8 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
           locationTitle: loc,
           gpsCoords: hasValidGps ? `${Number(s.latitude).toFixed(4)}° N, ${Number(s.longitude).toFixed(4)}° E` : 'GPS coordinates not recorded',
           ipAddress: String(s.ip_address || s.ipAddress || s.ip || 'Not recorded'),
-          settlementStatus: 'SETTLED',
+          settlementCode: String(s.settlement_status || ''),
+          settlementStatus: String(s.settlement_status || '').toUpperCase() === 'PAID' ? 'SETTLED' : 'PENDING',
         };
       });
 
@@ -1490,7 +1498,8 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
           locationTitle: scanLoc ? `${scanLoc} Bottling Facility` : 'Bottling Facility',
           gpsCoords: `${snapshotLoc.latitude.toFixed(4)}° N, ${snapshotLoc.longitude.toFixed(4)}° E`,
           ipAddress: 'Not recorded',
-          settlementStatus: 'SETTLED',
+          settlementCode: '',
+          settlementStatus: 'PENDING',
         };
         setLedgerRecords((prev) => [newLedgerItem, ...prev.filter((p) => p.id !== logKey)]);
 
@@ -1649,10 +1658,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
     let pCount = 0;
 
     ledgerRecords.forEach((r) => {
-      const isSettled =
-        r.settlementStatus === 'SETTLED' ||
-        (r as any).status === 'SETTLED' ||
-        (r as any).status === 'PAID';
+      const isSettled = r.settlementStatus === 'SETTLED';
       const amt = Number(r.commission) || 0;
       if (isSettled) {
         settled += amt;
@@ -2386,7 +2392,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
                             isSettled ? styles.minimalStatusTextSettled : styles.minimalStatusTextPending,
                           ]}
                         >
-                          {isSettled ? 'Settled' : 'Pending'}
+                          {settlementLabels[selectedSettlementModal.settlementCode || '']?.label || '—'}
                         </Text>
                       </View>
                     </View>

@@ -8,6 +8,8 @@ export interface DistributorSettlement {
   deliveryTime?: string;
   locationTitle?: string;
   settlementStatus: 'SETTLED' | 'PROCESSING' | 'PENDING';
+  /** The backend's settlement_status code (rendered through bootstrap labels). */
+  settlementCode: string;
 }
 
 function readAmount(value: unknown): number | null {
@@ -65,6 +67,7 @@ export function readDistributorSettlements(rows: unknown): DistributorSettlement
       deliveryTime: paymentTime ?? entry.deliveryTime,
       locationTitle: entry.location_name || entry.locationName || entry.locationTitle || entry.location || entry.hub_name,
       settlementStatus,
+      settlementCode: status,
     });
   }
   return [...settlements.values()];

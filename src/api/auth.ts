@@ -31,7 +31,7 @@ export const authApi = {
 
   me: () => api.get('/me'),
 
-  updateProfile: (data: any) => api.put('/me', data),
+  updateProfile: (data: Record<string, unknown>) => api.put('/me', data),
 
   changePassword: async (data: { current_password?: string; new_password?: string }) => {
     const response = await api.put('/auth/password', data);
