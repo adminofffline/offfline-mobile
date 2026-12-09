@@ -76,7 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
               {unreadCount > 0 && (
                 <View style={styles.unreadBadge}>
                   <Text style={styles.unreadBadgeText}>
-                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                    {unreadCount > 9 ? '9+' : unreadCount}
                   </Text>
                 </View>
               )}
@@ -89,7 +89,12 @@ export const Header: React.FC<HeaderProps> = ({
             activeOpacity={0.7}
           >
             {user?.avatar || user?.logoUrl ? (
-              <Image source={{ uri: user.avatar || user.logoUrl }} style={styles.avatarImg} />
+              <Image
+                source={{ uri: user.avatar || user.logoUrl, width: 72, height: 72, cache: 'force-cache' }}
+                style={styles.avatarImg}
+                resizeMethod="resize"
+                fadeDuration={0}
+              />
             ) : (
               <View style={[styles.avatarPlaceholder, isWaterPlant ? styles.waterPlantAvatar : styles.distributorAvatar]}>
                 <Text style={styles.avatarText}>

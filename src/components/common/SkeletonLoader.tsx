@@ -1,31 +1,64 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { COLORS, RADIUS, SPACING } from '../../constants/theme';
+
+/**
+ * One shared sweep drives every block on screen, so a whole skeleton shimmers in sync
+ * (and costs one animation, not one per block).
+ */
+const SWEEP_MS = 1300;
+const sweep = new Animated.Value(0);
+let sweepUsers = 0;
+let sweepLoop: Animated.CompositeAnimation | null = null;
+
+function retainSweep() {
+  sweepUsers += 1;
+  if (sweepUsers === 1) {
+    sweep.setValue(0);
+    sweepLoop = Animated.loop(
+      Animated.timing(sweep, { toValue: 1, duration: SWEEP_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: true })
+    );
+    sweepLoop.start();
+  }
+}
+
+function releaseSweep() {
+  sweepUsers = Math.max(0, sweepUsers - 1);
+  if (sweepUsers === 0 && sweepLoop) {
+    sweepLoop.stop();
+    sweepLoop = null;
+  }
+}
 
 export const SkeletonBlock: React.FC<{ style?: any; borderRadius?: number }> = ({
   style,
   borderRadius = RADIUS.sm,
 }) => {
-  const pulse = useRef(new Animated.Value(0.45)).current;
+  const [width, setWidth] = useState(0);
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.9, duration: 700, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.45, duration: 700, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
+    retainSweep();
+    return releaseSweep;
+  }, []);
+
+  const bandWidth = Math.max(60, width * 0.55);
+  const translateX = sweep.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-bandWidth, width + bandWidth],
+  });
 
   return (
-    <Animated.View
-      style={[
-        { backgroundColor: COLORS.slate200, borderRadius, opacity: pulse },
-        style,
-      ]}
-    />
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[{ backgroundColor: COLORS.slate200, borderRadius, overflow: 'hidden' }, style]}
+    >
+      {width > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.band, { width: bandWidth, transform: [{ translateX }, { skewX: '-18deg' }] }]}
+        />
+      )}
+    </View>
   );
 };
 
@@ -63,6 +96,12 @@ export const ScreenSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
 );
 
 const styles = StyleSheet.create({
+  band: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
+  },
   container: {
     padding: SPACING.lg,
     gap: SPACING.md,

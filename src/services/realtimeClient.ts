@@ -39,6 +39,13 @@ let isStarted = false;
 let hasConnectedOnce = false;
 let needsReconnectSync = false;
 let backoffMs = 1500;
+let streamOpenedAt = 0;
+let lastResyncAt = 0;
+
+// A stream that closes within this long was not really connected (a proxy cut it, or the server refused it).
+const STABLE_STREAM_MS = 15000;
+// A reconnect may force a full data resync at most this often, so a flapping stream cannot reload the app in a loop.
+const MIN_RESYNC_INTERVAL_MS = 30000;
 let processedLength = 0;
 let sseBuffer = '';
 
@@ -129,6 +136,8 @@ function parseSseChunk(chunk: string) {
 function scheduleReconnect() {
   if (!isStarted) return;
   needsReconnectSync = true;
+  if (streamOpenedAt && Date.now() - streamOpenedAt >= STABLE_STREAM_MS) backoffMs = 1500;
+  streamOpenedAt = 0;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   const jitter = Math.floor(Math.random() * 600);
   const delay = backoffMs + jitter;
@@ -189,11 +198,15 @@ function connectStream() {
         return;
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        backoffMs = 1500;
+        // The backoff is only reset once the stream has proven stable (see closeStream), not on connect.
+        streamOpenedAt = Date.now();
         if (hasConnectedOnce && needsReconnectSync) {
           needsReconnectSync = false;
-          apiCache.invalidateTags(['*']);
-          notifySubscribers('reconnected', ['*'], {});
+          if (Date.now() - lastResyncAt >= MIN_RESYNC_INTERVAL_MS) {
+            lastResyncAt = Date.now();
+            apiCache.invalidateTags(['*']);
+            notifySubscribers('reconnected', ['*'], {});
+          }
         }
         hasConnectedOnce = true;
       }

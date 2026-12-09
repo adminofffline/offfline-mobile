@@ -3,6 +3,7 @@ import { CONFIG } from '../constants/config';
 import { SecureStorage } from '../utils/secureStorage';
 import { deviceHeaders } from '../utils/deviceContext';
 import { normalizeApiError } from '../utils/apiError';
+import { diagnosticPath, recordDiagnostic } from '../utils/diagnostics';
 
 export const api = axios.create({
   baseURL: CONFIG.API_BASE_URL,
@@ -34,13 +35,23 @@ api.interceptors.request.use(
     } catch (e) {}
     try {
       // Operator device details, shown only on this plant's own web dashboard.
-      const extra = await deviceHeaders();
+      const extra = await deviceHeaders(); // memoised after first call
       Object.entries(extra).forEach(([k, v]) => config.headers.set(k, v));
     } catch (e) {}
     return config;
   },
   (error) => Promise.reject(error)
 );
+
+const RETRY_BACKOFF_MS = 400;
+
+function isRetryableGet(error: AxiosError, request: { method?: string; _netRetry?: boolean; signal?: { aborted?: boolean } | null }): boolean {
+  if (request._netRetry || axios.isCancel(error) || request.signal?.aborted) return false;
+  if (String(request.method || 'get').toLowerCase() !== 'get') return false;
+  const status = error.response?.status;
+  if (status === undefined) return true; // network error or timeout
+  return status >= 500 && status <= 599;
+}
 
 const publicAuthRoutes = new Set([
   '/auth/login', '/auth/register', '/auth/otp', '/auth/otp/verify',
@@ -99,12 +110,53 @@ async function renewAccessToken(accessToken: string): Promise<string | null> {
   return null;
 }
 
+// Records every call (method, path, status, time, server message) for the Diagnostics screen.
+const startedAt = new WeakMap<object, number>();
+api.interceptors.request.use((config) => {
+  startedAt.set(config, Date.now());
+  return config;
+});
+api.interceptors.response.use(
+  (response) => {
+    recordDiagnostic({
+      at: Date.now(),
+      method: String(response.config?.method || 'get').toUpperCase(),
+      path: diagnosticPath(response.config?.url),
+      status: response.status,
+      ms: startedAt.has(response.config) ? Date.now() - (startedAt.get(response.config) as number) : null,
+      detail: '',
+    });
+    return response;
+  },
+  (error: AxiosError) => {
+    const cfg = error.config;
+    const data = error.response?.data as { code?: string; message?: string } | undefined;
+    recordDiagnostic({
+      at: Date.now(),
+      method: String(cfg?.method || 'get').toUpperCase(),
+      path: diagnosticPath(cfg?.url),
+      status: error.response?.status ?? null,
+      ms: cfg && startedAt.has(cfg) ? Date.now() - (startedAt.get(cfg) as number) : null,
+      detail: [data?.code, data?.message || error.message].filter(Boolean).join(': ').slice(0, 200),
+    });
+    return Promise.reject(error);
+  },
+);
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const request = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const request = error.config as (InternalAxiosRequestConfig & { _retry?: boolean; _netRetry?: boolean }) | undefined;
     (error as AxiosError & { normalizedError?: ReturnType<typeof normalizeApiError> }).normalizedError =
       normalizeApiError(error);
+
+    // One short-backoff retry for idempotent GETs on network errors, timeouts and 5xx. Never for writes,
+    // and never when the caller cancelled the request.
+    if (request && isRetryableGet(error, request)) {
+      request._netRetry = true;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_BACKOFF_MS));
+      return api(request);
+    }
 
     if (error.response?.status !== 401 || !request || request._retry || publicAuthRoutes.has(request.url || '')) {
       return Promise.reject(error);

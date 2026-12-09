@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, AppState } from 'react-native';
 import { Clock, ShieldCheck } from 'lucide-react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../constants/theme';
 import { fetchBackendClock, getServerNow } from '../services/clockService';
@@ -51,9 +51,27 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
       setTimeLeft({ hours, minutes, seconds });
     };
 
-    updateCountdown();
-    const interval = setInterval(updateCountdown, 1000);
-    return () => clearInterval(interval);
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const stop = () => {
+      if (interval) clearInterval(interval);
+      interval = null;
+    };
+    const start = () => {
+      stop();
+      updateCountdown();
+      interval = setInterval(updateCountdown, 1000);
+    };
+    // No ticking while the app is backgrounded; resync immediately on return.
+    if (AppState.currentState === 'active') start();
+    else updateCountdown();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') start();
+      else stop();
+    });
+    return () => {
+      stop();
+      sub.remove();
+    };
   }, [scheduleHour, scheduleMinute]);
 
   const pad = (n: number) => String(n).padStart(2, '0');

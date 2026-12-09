@@ -51,7 +51,16 @@ export function getDeviceModel(): string {
   return Platform.OS;
 }
 
+let cachedHeaders: Record<string, string> | null = null;
+
+/** Device headers are static for an install, so they are built once and reused for every request. */
 export async function deviceHeaders(): Promise<Record<string, string>> {
+  if (cachedHeaders) return cachedHeaders;
+  cachedHeaders = await buildDeviceHeaders();
+  return cachedHeaders;
+}
+
+async function buildDeviceHeaders(): Promise<Record<string, string>> {
   return {
     'X-Client-Platform': 'offfline-mobile',
     'X-App-Version': CONFIG.APP_VERSION,

@@ -50,3 +50,13 @@ test('android/app/build.gradle enforces release signing only on release tasks', 
   assert.match(gradle, /if \(isReleaseTask\)/);
   assert.match(gradle, /Release signing credentials are missing/);
 });
+
+test('a flapping event stream cannot reload the dashboards in a loop', () => {
+  const src = fs.readFileSync('src/services/realtimeClient.ts', 'utf8');
+  // backoff is reset only for a stream that stayed open, never on connect alone
+  assert.match(src, /STABLE_STREAM_MS/);
+  assert.doesNotMatch(src, /status >= 200 && xhr\.status < 300\) \{\s*backoffMs = 1500;/);
+  // a reconnect forces a full resync at most once per interval
+  assert.match(src, /MIN_RESYNC_INTERVAL_MS/);
+  assert.match(src, /Date\.now\(\) - lastResyncAt >= MIN_RESYNC_INTERVAL_MS/);
+});

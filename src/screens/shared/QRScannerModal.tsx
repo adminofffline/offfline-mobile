@@ -103,7 +103,7 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
 
   useEffect(() => {
     if (visible) {
-      Animated.loop(
+      const laserLoop = Animated.loop(
         Animated.sequence([
           Animated.timing(laserAnim, {
             toValue: 1,
@@ -116,7 +116,9 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
             useNativeDriver: true,
           }),
         ])
-      ).start();
+      );
+      laserLoop.start();
+      return () => laserLoop.stop();
     }
   }, [visible, laserAnim]);
 
@@ -260,8 +262,6 @@ export const QRScannerModal: React.FC<QRScannerModalProps> = ({
         const res = await scansApi.create({
           qr_id: qrPayload,
           campaign_id: campaignId,
-          plant_id: user?._id || (user as any)?.plant_profile?.plant_id,
-          plant_name: user?.plantName || user?.fullName || '',
           location_name: user?.city || undefined,
           latitude: activeCoords.latitude,
           longitude: activeCoords.longitude,

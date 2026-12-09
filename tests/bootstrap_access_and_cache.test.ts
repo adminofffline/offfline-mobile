@@ -46,3 +46,25 @@ test('no hard-coded role checks remain in screens, navigators or context', () =>
   }
   assert.match(fs.readFileSync('src/store/bootstrapStore.ts', 'utf8'), /purgeBootstrap/);
 });
+
+import { dashboardPieceAsResponse } from '../src/utils/bootstrapShape.ts';
+
+test('dashboard pieces unwrap to the same shape as the matching GET (screens showed nothing before)', () => {
+  const dashboard = {
+    requests: [{ id: 'r1' }],
+    today_scans: { total: 1, scans: [{ qr_id: 'a' }] },
+    profile: { profile: { plant_name: 'P' } },
+    campaigns: { count: 1, campaigns: [{ id: 'c1' }] },
+    daily_outputs: { count: 0, daily_outputs: [] },
+    settlements: { error: 'SECTION_UNAVAILABLE' },
+  };
+  assert.deepEqual(dashboardPieceAsResponse(dashboard, 'requests')?.data.requests, [{ id: 'r1' }]);
+  assert.deepEqual(dashboardPieceAsResponse(dashboard, 'today_scans')?.data.scans, [{ qr_id: 'a' }]);
+  assert.equal(dashboardPieceAsResponse(dashboard, 'profile')?.data.profile.plant_name, 'P');
+  assert.deepEqual(dashboardPieceAsResponse(dashboard, 'campaigns')?.data.campaigns, [{ id: 'c1' }]);
+  assert.deepEqual(dashboardPieceAsResponse(dashboard, 'daily_outputs')?.data.daily_outputs, []);
+  assert.equal(dashboardPieceAsResponse(dashboard, 'settlements'), null, 'failed section falls back to the API');
+  assert.equal(dashboardPieceAsResponse(dashboard, 'missing'), null);
+  assert.equal(dashboardPieceAsResponse({ error: 'SECTION_UNAVAILABLE' }, 'requests'), null);
+  assert.equal(dashboardPieceAsResponse(undefined, 'requests'), null);
+});

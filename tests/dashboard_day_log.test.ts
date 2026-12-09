@@ -14,7 +14,9 @@ test('plant log is loaded from the whole-day endpoint, public feed only as fallb
   assert.match(scansApi, /api\.get\('\/scans', \{ params \}\)/);
   assert.match(scansApi, /\^scans/, 'a new scan refreshes the day log');
   assert.match(plant, /scansApi\.list\(\{ today_only: true \}, forceRefresh\)/);
-  assert.match(plant, /const logScans = todayScans \?\? allScans;/);
+  // an empty "today" must never hide the older scans that were fetched
+  assert.match(plant, /const logScans = \[\.\.\.\(todayScans \|\| \[\]\), \.\.\.allScans\]/);
+  assert.doesNotMatch(plant, /const logScans = todayScans \?\? allScans;/);
   assert.match(plant, /const sortedScans = \[\.\.\.logScans\]/);
   assert.doesNotMatch(plant, /127\.0\.0\.1 \(Local Node\)'\),\s*settlementStatus: 'SETTLED',\s*\};\s*\}\);\s*realScanRecords/, 'no invented IP on server rows');
 });
@@ -26,13 +28,13 @@ test('a just-scanned can uses the same key as the server log (no duplicate row)'
 
 test("distributor log = today's deliveries; masked public feed only as fallback", () => {
   assert.match(dist, /scansApi\.list\(\{ today_only: true \}, forceRefresh\)/);
-  assert.match(dist, /if \(!distRes\?\.data\?\.success && Array\.isArray\(auditScans\)/);
+  assert.match(dist, /if \(!Array\.isArray\(distRes\?\.data\?\.scans\) && Array\.isArray\(auditScans\)/);
 });
 
 test('distributor delivery rows are not tappable and the delivery-details sheet is gone', () => {
   assert.doesNotMatch(dist, /DELIVERY LOGGED TO PRODUCTION|DELIVERY SPECIFICATIONS/);
   assert.doesNotMatch(dist, /setSelectedRecord|currentRecord/);
-  assert.match(dist, /<DistributorScanCardItem key=\{scan\.id\} scan=\{scan\} \/>/);
+  assert.match(dist, /<DistributorScanCardItem scan=\{scan\} \/>/);
 });
 
 test('distributor dashboard shows no Active Orders / Active Routes tiles', () => {

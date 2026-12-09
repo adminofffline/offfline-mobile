@@ -28,3 +28,19 @@ export function splitForPersistence(data: BootstrapPayload): { session: unknown;
 export function joinPersisted(session: unknown, shared: BootstrapPayload): BootstrapPayload {
   return { ...shared, session: session as BootstrapPayload['session'] };
 }
+
+/**
+ * One piece of the bootstrap `dashboard` as an API-shaped response (`{ data }`), so a screen reads it
+ * exactly like the matching GET. The backend stores each extra as the whole response body
+ * (`today_scans` is `{ scans: [...] }`, `profile` is `{ profile: {...} }`) and spreads the base read in,
+ * so `requests` arrives as a bare array. Null when absent or when that section failed.
+ */
+export function dashboardPieceAsResponse(dashboard: unknown, key: string): { data: any } | null {
+  if (!dashboard || typeof dashboard !== 'object' || Array.isArray(dashboard)) return null;
+  const root = dashboard as Record<string, any>;
+  if (typeof root.error === 'string') return null;
+  const value = root[key];
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'object' && !Array.isArray(value) && typeof value.error === 'string') return null;
+  return { data: Array.isArray(value) ? { [key]: value } : value };
+}

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import apiCache from '../api/cache';
 import { Platform } from 'react-native';
 import { setScanGpsLimits } from '../utils/scanGpsFix';
 import { setScanFrameLimits } from '../utils/scanFrameGate';
@@ -38,12 +39,17 @@ const trimTrailingSlash = (url: string) => url.replace(/\/+$/, '');
 
 const envOrigin = String(process.env.EXPO_PUBLIC_BACKEND_ORIGIN || '').trim();
 const envApiBaseUrl = String(process.env.EXPO_PUBLIC_API_BASE_URL || '').trim();
+const envTimeoutMs = Number(process.env.EXPO_PUBLIC_REQUEST_TIMEOUT_MS);
+const DEFAULT_REQUEST_TIMEOUT_MS = Number.isFinite(envTimeoutMs) && envTimeoutMs > 0 ? envTimeoutMs : 8000;
+
+// Production is the fallback so a build made without a .env never ships an empty API URL.
+const PRODUCTION_ORIGIN = 'https://api.offfline.in';
 
 const initialOrigin = envOrigin
   ? trimTrailingSlash(envOrigin)
   : envApiBaseUrl
     ? trimTrailingSlash(envApiBaseUrl).replace(/\/api(\/v1)?$/i, '')
-    : '';
+    : PRODUCTION_ORIGIN;
 
 const initialApiBaseUrl = envApiBaseUrl
   ? trimTrailingSlash(envApiBaseUrl)
@@ -58,7 +64,7 @@ export const CONFIG: AppRuntimeConfig = {
   APP_VERSION: '1.0.0',
   PLATFORM: Platform.OS,
   SCAN_DEBOUNCE_MS: 1200,
-  REQUEST_TIMEOUT_MS: 15000,
+  REQUEST_TIMEOUT_MS: DEFAULT_REQUEST_TIMEOUT_MS,
   SCAN_FIX_MAX_AGE_MS: 60000,
   SCAN_FIX_MAX_ACCURACY_M: 200,
   FRAME_COOLDOWN_MS: 2500,
@@ -328,7 +334,11 @@ export async function hydrateRuntimeConfig(options?: {
           if (options?.authToken) {
             headers.Authorization = `Bearer ${options.authToken}`;
           }
-          const res = await axios.get(url, { timeout: CONFIG.REQUEST_TIMEOUT_MS, headers });
+          // '/health' shares its cache key with clockService so the app fetches it once.
+          const doGet = () => axios.get(url, { timeout: CONFIG.REQUEST_TIMEOUT_MS, headers });
+          const res = endpoint === '/health'
+            ? await apiCache.fetchWithCache('backend_clock', doGet, { ttlMs: 30000, tags: ['settlements', 'clock'] })
+            : await doGet();
           applyRuntimeConfig(res.data);
         } catch {
           // Optional or auth-gated config endpoints fail safely without breaking startup.

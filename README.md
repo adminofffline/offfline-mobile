@@ -24,17 +24,19 @@ A dedicated, high-performance **Bare React Native (Android + iOS)** mobile appli
 
 ### 1. Install Dependencies
 ```bash
-cd mobile
+cd offfline-mobile
 npm install --legacy-peer-deps
 ```
 
 ### 2. Configure Environment
-Check `.env` (defaults to production backend):
+Copy `.env.example` to `.env` (defaults to production backend):
 ```env
-BACKEND_ORIGIN=https://api.offfline.in
-API_BASE_URL=https://api.offfline.in/api
-VITE_API_BASE_URL=https://api.offfline.in/api
+EXPO_PUBLIC_BACKEND_ORIGIN=https://api.offfline.in
+EXPO_PUBLIC_API_BASE_URL=https://api.offfline.in/api/v1
 ```
+`EXPO_PUBLIC_REQUEST_TIMEOUT_MS` (optional, default 8000) overrides the request timeout.
+If neither variable is set, `src/constants/config.ts` falls back to the production origin `https://api.offfline.in` (API at `/api/v1`) so a build without a `.env` never ships an empty API URL. Set `EXPO_PUBLIC_BACKEND_ORIGIN` or `EXPO_PUBLIC_API_BASE_URL` to point at staging/local.
+These are inlined at build time by `babel.config.js`; the backend can override them at runtime.
 
 ### 3. Run Development Server
 ```bash
@@ -54,7 +56,7 @@ npm run ios
 ## Directory Structure
 
 ```
-mobile/
+offfline-mobile/
 ├── App.tsx                      # Root component with Providers
 ├── index.js                     # React Native CLI entry point (AppRegistry)
 ├── metro.config.js              # Metro bundler configuration
@@ -72,7 +74,7 @@ mobile/
     │   ├── settlements.ts     # /settlements, /transactions
     │   ├── campaigns.ts       # /campaigns
     │   ├── waterPlant.ts      # /capacity, /daily-output
-    │   ├── wallet.ts, admin.ts, notifications.ts, pincode.ts
+    │   ├── notifications.ts, pincode.ts
     ├── components/              # Shared UI components
     │   ├── CountdownTimer.tsx
     │   ├── Header.tsx

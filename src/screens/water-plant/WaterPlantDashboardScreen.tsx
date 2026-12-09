@@ -52,8 +52,7 @@ import {
   ExternalLink,
   Printer,
   Calendar,
-  Landmark,
-} from 'lucide-react-native';
+  Landmark, Activity } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess, useLabels } from '../../context/BootstrapContext';
@@ -61,7 +60,7 @@ import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
 import { profileApi } from '../../api/profile';
 import { workOrdersApi } from '../../api/workOrders';
-import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { getBootstrapDashboardResponse } from '../../store/bootstrapStore';
 import { scansApi } from '../../api/scans';
 import { waterPlantApi } from '../../api/waterPlant';
 import { authApi } from '../../api/auth';
@@ -71,6 +70,7 @@ import { CONFIG, subscribeConfigChanges } from '../../constants/config';
 import { subscribeRealtime } from '../../services/realtimeClient';
 import { LiquidGlassNavBar } from '../../components/LiquidGlassNavBar';
 import { PoppedBottomSheetModal } from '../../components/PoppedBottomSheetModal';
+import { DiagnosticsModal } from '../../components/DiagnosticsModal';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
@@ -182,6 +182,45 @@ const cleanLocationDisplay = (loc?: string): string => {
     .replace(/,\s*,/g, ',')
     .trim();
 };
+
+// ── Memoized row for the Recent Scans feed (re-renders only when its own props change) ──
+const RecentScanRow = React.memo(function RecentScanRow({
+  item, todayLabel, campaignsLookup, orders,
+}: {
+  item: SettlementRecord;
+  todayLabel: string;
+  campaignsLookup: Record<string, string>;
+  orders: BottlingOrder[];
+}) {
+  const rawCampTitle = (item.campaignTitle || '').trim();
+  const isGeneric = !rawCampTitle || rawCampTitle === 'Production Scan' || rawCampTitle === 'Water Bottling Production' || /^[0-9a-f]{24}$/i.test(rawCampTitle);
+  const resolvedTitle = !isGeneric
+    ? rawCampTitle
+    : (item.campaignId && campaignsLookup[item.campaignId]) ||
+      (item.campaignId && campaignsLookup[item.campaignId.toLowerCase()]) ||
+      (rawCampTitle && campaignsLookup[rawCampTitle]) ||
+      (rawCampTitle && campaignsLookup[rawCampTitle.toLowerCase()]) ||
+      orders.find((o) => o.id === item.campaignId)?.campaign ||
+      orders[0]?.campaign || '';
+  return (
+    <View style={styles.recentScanItemRow}>
+      <View style={styles.recentScanItemLeft}>
+        <View style={styles.recentScanCheckIcon}>
+          <CheckCircle2 size={16} color="#0F172A" />
+        </View>
+        <View style={styles.recentScanInfoCol}>
+          <Text style={styles.recentScanCodeText} numberOfLines={1}>{resolvedTitle}</Text>
+          <Text style={styles.recentScanMetaText} numberOfLines={1}>{item.campaignId ? item.campaignId : item.id}</Text>
+        </View>
+      </View>
+      <Text style={styles.recentScanTimeText}>
+        {item.deliveryDate && item.deliveryDate !== todayLabel
+          ? `${item.deliveryDate.slice(0, 6)}, ${item.deliveryTime || ''}`
+          : item.deliveryTime || ''}
+      </Text>
+    </View>
+  );
+});
 
 // ── Apple Shimmer Skeleton Block ──
 const ShimmerBlock: React.FC<{ style?: any; borderRadius?: number }> = ({
@@ -873,7 +912,17 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
   const [ledgerRecords, setLedgerRecords] = useState<SettlementRecord[]>([]);
   const [campaignsLookup, setCampaignsLookup] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Shared in-flight GETs are deduplicated in apiCache, so unmount skips the state updates instead of
+  // aborting a request other consumers may be awaiting.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  // Each section reports its own failure so one failing call never blanks the others.
+  const [sectionErrors, setSectionErrors] = useState<{ orders: string | null; scans: string | null; profile: string | null }>({
+    orders: null, scans: null, profile: null,
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [toastData, setToastData] = useState<ToastData | string | null>(null);
 
@@ -900,6 +949,9 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [zoneFilter, setZoneFilter] = useState('');
+  const [showZonePicker, setShowZonePicker] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [selectedDetailOrder, setSelectedDetailOrder] = useState<BottlingOrder | null>(null);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
   const [selectedSettlementModal, setSelectedSettlementModal] = useState<SettlementRecord | null>(null);
@@ -979,32 +1031,47 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
   // ── Load Real Production Data with 0ms Memory Cache & Stale-While-Revalidate ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
-      let primaryError: unknown = null;
+      let ordersError: unknown = null;
+      let scansError: unknown = null;
+      let profileError: unknown = null;
       // First render uses what /bootstrap already delivered; the API is only called for a manual refresh
       // or for anything the bootstrap did not carry.
-      const seeded = (key: string, wrap: (value: any) => any) => {
-        const value = forceRefresh ? undefined : getBootstrapDashboardKey(key);
-        return value === undefined ? null : Promise.resolve(wrap(value));
+      const seededOr = (key: string, fetch: () => Promise<any>): Promise<any> => {
+        const hit = forceRefresh ? null : getBootstrapDashboardResponse(key);
+        return hit ? Promise.resolve(hit) : fetch();
       };
       const [scanAuditRes, plantRes, profileRes, todayScansRes] = await Promise.all([
-        scansApi.list({ limit: 50 }, forceRefresh).catch(() => null),
-        (seeded('requests', (requests) => ({ data: { requests } })) ?? workOrdersApi.list(forceRefresh)).catch((err: unknown) => {
-          primaryError = primaryError || err;
+        scansApi.list({ limit: 50 }, forceRefresh).catch((err: unknown) => {
+          scansError = err;
           return null;
         }),
-        (seeded('profile', (profile) => ({ data: { profile } })) ?? profileApi.get(undefined, forceRefresh)).catch(() => null),
+        seededOr('requests', () => workOrdersApi.list(forceRefresh)).catch((err: unknown) => {
+          ordersError = err;
+          return null;
+        }),
+        seededOr('profile', () => profileApi.get(undefined, forceRefresh)).catch((err: unknown) => {
+          profileError = err;
+          return null;
+        }),
         // Whole day's scan log for this plant, so it is complete after the app is reopened.
-        (seeded('today_scans', (scans) => ({ data: { scans } })) ?? scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
-          primaryError = err;
+        seededOr('today_scans', () => scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
+          scansError = scansError || err;
           return null;
         }),
       ]);
 
-      if (primaryError && !todayScansRes && !plantRes) {
-        setLoadError(normalizeApiError(primaryError).message);
-      } else {
-        setLoadError(null);
-      }
+      if (!mountedRef.current) return;
+      // Every section is rendered from its own result. A failed section keeps the last good data on screen
+      // and shows its own error; it never blocks the sections that did load.
+      const ordersOk = !!plantRes;
+      const scansOk = !!scanAuditRes || !!todayScansRes;
+      if (!ordersOk && !ordersError) ordersError = new Error('Work orders unavailable');
+      if (!scansOk && !scansError) scansError = new Error('Scans unavailable');
+      setSectionErrors({
+        orders: ordersOk ? null : normalizeApiError(ordersError).message,
+        scans: scansOk ? null : normalizeApiError(scansError).message,
+        profile: profileRes || !profileError ? null : normalizeApiError(profileError).message,
+      });
 
       const p = (profileRes as any)?.data?.profile || (profileRes as any)?.data?.plant;
       if (p) {
@@ -1157,15 +1224,18 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
       campaignMap.forEach((val, key) => {
         if (val.title) lookupObj[key] = val.title;
       });
-      setCampaignsLookup(lookupObj);
-
-      setOrders(mappedOrders);
-      setSelectedScanCampaign((prev) => {
-        if (!prev || !mappedOrders.some((o) => o.id === prev.id)) {
-          return mappedOrders[0] || null;
-        }
-        return prev;
-      });
+      if (ordersOk) {
+        setCampaignsLookup(lookupObj);
+        setOrders(mappedOrders);
+        setSelectedScanCampaign((prev) => {
+          if (!prev || !mappedOrders.some((o) => o.id === prev.id)) {
+            return mappedOrders[0] || null;
+          }
+          return prev;
+        });
+      } else {
+        setCampaignsLookup((prev) => ({ ...prev, ...lookupObj }));
+      }
 
       // Compute live dynamic summary metrics from 100% real production data
       let activeJobs = 0;
@@ -1180,10 +1250,12 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
       const ratePerCan = CONFIG.PLANT_RATE_PER_CAN ?? 0;
       const commission = totalBottled * ratePerCan;
 
-      setActiveJobsCount(activeJobs);
-      setInProductionCans(totalBottlesProd);
-      setBottledDispatchedCans(totalBottled);
-      setBottlingCommissionTotal(commission);
+      if (ordersOk) {
+        setActiveJobsCount(activeJobs);
+        setInProductionCans(totalBottlesProd);
+        setBottledDispatchedCans(totalBottled);
+        setBottlingCommissionTotal(commission);
+      }
 
       // 3. Map Real Settlements from Production
       const now = new Date();
@@ -1191,10 +1263,22 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
 
       // Scan log = every can this plant scanned today (server, whole day). Falls back to the
       // short public feed only if that endpoint is unavailable (older backend).
-      const todayScans = (todayScansRes as any)?.data?.success && Array.isArray((todayScansRes as any).data.scans)
+      const todayScans = Array.isArray((todayScansRes as any)?.data?.scans)
         ? (todayScansRes as any).data.scans
         : null;
-      const logScans = todayScans ?? allScans;
+      // Recent scans = everything fetched (today's full day log plus the recent feed), valid plant scans
+      // only, de-duplicated by QR. An empty "today" must not hide the older scans that were fetched.
+      const isPlantScan = (x: any) =>
+        (!x.scan_type || x.scan_type === 'PLANT') && (!x.validation_status || x.validation_status === 'VALID');
+      const seenLogKeys = new Set<string>();
+      const logScans = [...(todayScans || []), ...allScans].filter((x: any) => {
+        if (!isPlantScan(x)) return false;
+        const key = String(x.qr_id || x.scan_id || x.id || '');
+        if (!key) return true;
+        if (seenLogKeys.has(key)) return false;
+        seenLogKeys.add(key);
+        return true;
+      });
 
       // Map live verified scans from real database query sorted newest first
       const sortedScans = [...logScans]
@@ -1255,6 +1339,8 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
         };
       });
 
+      if (!scansOk) return; // keep the last good scan log; the scans section shows its own error
+
       realScanRecords.forEach((r) => {
         if (r.id) scannedQrSetRef.current.add(r.id);
       });
@@ -1274,7 +1360,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
         return deduped;
       });
     } catch (e) {
-      console.warn('Error fetching production data for Plant:', e);
+      if (__DEV__) console.warn('Error fetching production data for Plant:', e);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -1506,7 +1592,7 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
         triggerToast(`Can ${canIdRecorded} verified & bottled!`);
         return { success: true, can_id: canIdRecorded, current_count: updatedCount };
       } catch (err: any) {
-        console.warn('Scan processing error:', err);
+        if (__DEV__) console.warn('Scan processing error:', err);
       } finally {
         inFlightScanCodesRef.current.delete(scanLockKey);
       }
@@ -1694,6 +1780,21 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
   );
 
   const todayLabel = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const todayCount = ledgerRecords.filter((r) => r.deliveryDate === todayLabel).length;
+
+  // Zones come from where this plant's allocated campaigns are, never from a fixed list.
+  const zoneOptions = Array.from(new Set(orders.map((o) => String(o.location || '').trim()).filter(Boolean)));
+  const zoneLabel = zoneFilter || String(currentUser?.city || '').trim() || 'All zones';
+  const zoneRecords = (() => {
+    if (!zoneFilter) return ledgerRecords;
+    const zoneName = zoneFilter.split('(')[0].trim().toLowerCase();
+    const zoneCampaignIds = new Set(orders.filter((o) => o.location === zoneFilter).map((o) => o.id));
+    return ledgerRecords.filter(
+      (r) =>
+        (r.campaignId && zoneCampaignIds.has(r.campaignId)) ||
+        (zoneName && String(r.locationTitle || '').toLowerCase().includes(zoneName))
+    );
+  })();
 
   return (
     <SafeAreaView style={styles.safeContainer}>
@@ -1743,8 +1844,11 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
       >
         <TabErrorBoundary tabName="Plant Dashboard">
           <View style={styles.dashboardContainer}>
-            {loadError && (
-              <InlineError message={loadError} onRetry={() => loadProductionData(true)} />
+            {sectionErrors.profile && (
+              <InlineError message={`Profile: ${sectionErrors.profile}`} onRetry={() => loadProductionData(true)} />
+            )}
+            {sectionErrors.orders && (
+              <InlineError message={`Work orders: ${sectionErrors.orders}`} onRetry={() => loadProductionData(true)} />
             )}
 
             {/* ── 1. SINGLE PRIMARY STAT CARD: "TODAY'S SCANS" ── */}
@@ -1759,27 +1863,47 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
               <View style={styles.singleStatNumberBlock}>
                 <MetricState
                   loading={loading && ledgerRecords.length === 0}
-                  error={ledgerRecords.length === 0 ? loadError : null}
+                  error={ledgerRecords.length === 0 ? sectionErrors.scans : null}
                   value={
-                    loadError && ledgerRecords.length === 0
+                    sectionErrors.scans && ledgerRecords.length === 0
                       ? null
-                      : ledgerRecords.length.toLocaleString('en-IN')
+                      : todayCount.toLocaleString('en-IN')
                   }
                   valueStyle={styles.singleStatHugeValue}
                 />
               </View>
             </View>
 
+          {/* ── 2. ACTIVE PLANT ZONE ── */}
+          <View style={zoneStyles.bar}>
+            <View style={zoneStyles.left}>
+              <MapPin size={16} color="#0F172A" />
+              <Text style={zoneStyles.label}>Active Plant Zone:</Text>
+              <Text style={zoneStyles.value} numberOfLines={1}>{zoneLabel}</Text>
+            </View>
+            <NativePressable
+              style={zoneStyles.changeBtn}
+              onPress={() => setShowZonePicker(true)}
+              hapticType="selection"
+              scaleActive={0.94}
+            >
+              <Text style={zoneStyles.changeText}>Change</Text>
+            </NativePressable>
+          </View>
+
           {/* ── 4. RECENT VERIFIED SCANS FEED ── */}
           <View style={styles.recentScansSection}>
             <View style={styles.recentScansHeaderRow}>
               <Text style={styles.recentScansSectionTitle}>Recent Scans</Text>
               <Text style={styles.recentScansCountText}>
-                {ledgerRecords.length} {ledgerRecords.length === 1 ? 'scan' : 'scans'} today
+                {todayCount > 0 ? `${todayCount} ${todayCount === 1 ? 'scan' : 'scans'} today` : `${zoneRecords.length} recent`}
               </Text>
             </View>
 
-            {ledgerRecords.length === 0 ? (
+            {sectionErrors.scans && (
+              <InlineError message={`Scans: ${sectionErrors.scans}`} onRetry={() => loadProductionData(true)} />
+            )}
+            {zoneRecords.length === 0 && !sectionErrors.scans ? (
               <View style={styles.emptyRecentCard}>
                 <View style={styles.emptyRecentIconCircle}>
                   <CameraIcon size={24} color="#94A3B8" />
@@ -1791,40 +1915,15 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
               </View>
             ) : (
               <View style={styles.recentScansCardList}>
-                {ledgerRecords.slice(0, 15).map((item, idx) => {
-                  const rawCampTitle = (item.campaignTitle || '').trim();
-                  const isGeneric = !rawCampTitle || rawCampTitle === 'Production Scan' || rawCampTitle === 'Water Bottling Production' || /^[0-9a-f]{24}$/i.test(rawCampTitle);
-
-                  const resolvedTitle = !isGeneric
-                    ? rawCampTitle
-                    : (item.campaignId && campaignsLookup[item.campaignId]) ||
-                      (item.campaignId && campaignsLookup[item.campaignId.toLowerCase()]) ||
-                      (rawCampTitle && campaignsLookup[rawCampTitle]) ||
-                      (rawCampTitle && campaignsLookup[rawCampTitle.toLowerCase()]) ||
-                      orders.find((o) => o.id === item.campaignId)?.campaign ||
-                      orders[0]?.campaign || '';
-
-                  return (
-                    <View key={item.id || idx} style={styles.recentScanItemRow}>
-                      <View style={styles.recentScanItemLeft}>
-                        <View style={styles.recentScanCheckIcon}>
-                          <CheckCircle2 size={16} color="#0F172A" />
-                        </View>
-                        <View style={styles.recentScanInfoCol}>
-                          <Text style={styles.recentScanCodeText} numberOfLines={1}>
-                            {resolvedTitle}
-                          </Text>
-                          <Text style={styles.recentScanMetaText} numberOfLines={1}>
-                            {item.campaignId ? item.campaignId : item.id}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text style={styles.recentScanTimeText}>
-                        {item.deliveryTime || ''}
-                      </Text>
-                    </View>
-                  );
-                })}
+                {zoneRecords.slice(0, 15).map((item, idx) => (
+                  <RecentScanRow
+                    key={item.id || String(idx)}
+                    item={item}
+                    todayLabel={todayLabel}
+                    campaignsLookup={campaignsLookup}
+                    orders={orders}
+                  />
+                ))}
               </View>
             )}
           </View>
@@ -2058,6 +2157,19 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
               <Text style={styles.userMenuItemText}>Change Password</Text>
             </NativePressable>
 
+            <NativePressable
+              style={styles.userMenuItem}
+              onPress={() => {
+                setShowUserMenu(false);
+                setShowDiagnostics(true);
+              }}
+              hapticType="selection"
+              scaleActive={0.98}
+            >
+              <Activity color="#056B4A" size={17} />
+              <Text style={styles.userMenuItemText}>Diagnostics</Text>
+            </NativePressable>
+
             <View style={styles.menuDivider} />
 
             <NativePressable
@@ -2075,6 +2187,40 @@ export function WaterPlantDashboardScreen({ navigation }: any) {
           </View>
         </View>
       )}
+
+      <DiagnosticsModal visible={showDiagnostics} onClose={() => setShowDiagnostics(false)} />
+
+      <Modal visible={showZonePicker} transparent animationType="fade" onRequestClose={() => setShowZonePicker(false)}>
+        <TouchableWithoutFeedback onPress={() => setShowZonePicker(false)}>
+          <View style={zoneStyles.overlay}>
+            <TouchableWithoutFeedback>
+              <View style={zoneStyles.sheet}>
+                <Text style={zoneStyles.sheetTitle}>Active Plant Zone</Text>
+                <ScrollView style={zoneStyles.sheetList}>
+                  {['', ...zoneOptions].map((zone) => {
+                    const selected = zone === zoneFilter;
+                    return (
+                      <TouchableOpacity
+                        key={zone || 'all'}
+                        style={[zoneStyles.option, selected && zoneStyles.optionSelected]}
+                        onPress={() => {
+                          setZoneFilter(zone);
+                          setShowZonePicker(false);
+                        }}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[zoneStyles.optionText, selected && zoneStyles.optionTextSelected]}>
+                          {zone || 'All zones'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
 
       {/* ── MODAL 5: CHANGE PASSWORD (Apple Themed Redesign) ── */}
       {showChangePasswordModal && (
@@ -4849,4 +4995,48 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.2,
   },
+});
+
+const zoneStyles = StyleSheet.create({
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: 14,
+    marginBottom: 14,
+  },
+  left: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, paddingRight: 8 },
+  label: { fontSize: 12.5, color: '#64748B', fontWeight: '600' },
+  value: { flex: 1, fontSize: 13, color: '#0F172A', fontWeight: '700' },
+  changeBtn: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  changeText: { fontSize: 12, fontWeight: '700', color: '#0F172A' },
+  overlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.45)', justifyContent: 'flex-end' },
+  sheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 28,
+    maxHeight: '60%',
+  },
+  sheetTitle: { fontSize: 18, fontWeight: '800', color: '#0F172A', marginBottom: 12 },
+  sheetList: { flexGrow: 0 },
+  option: { paddingVertical: 14, paddingHorizontal: 14, borderRadius: 12, marginBottom: 6, backgroundColor: '#F8FAFC' },
+  optionSelected: { backgroundColor: '#0F172A' },
+  optionText: { fontSize: 14, fontWeight: '600', color: '#0F172A' },
+  optionTextSelected: { color: '#FFFFFF' },
 });

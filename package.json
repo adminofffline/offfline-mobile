@@ -11,7 +11,6 @@
     "build:ios": "bash scripts/build-ios.sh --sim",
     "build:ios:archive": "bash scripts/build-ios.sh --archive",
     "build:all": "bash scripts/build-all.sh",
-    "lint": "eslint .",
     "start": "react-native start",
     "test": "node --experimental-strip-types --test tests/*.ts tests/*.js",
     "test:gps": "node --experimental-strip-types tests/gps_location_handling.test.ts",

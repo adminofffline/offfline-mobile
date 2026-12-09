@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Factory,
   Truck,
+  Activity,
 } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +32,7 @@ import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../constants/theme
 import { CONFIG } from '../constants/config';
 import { passwordError } from '../utils/validation';
 import { NativePressable } from './common/NativePressable';
+import { DiagnosticsModal } from './DiagnosticsModal';
 
 interface UserMenuModalProps {
   visible: boolean;
@@ -47,6 +49,7 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
   const isWaterPlant = useAccess().surface === 'plant';
 
   const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -100,7 +103,7 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
 
   return (
     <>
-      <Modal visible={visible && !showPasswordModal} transparent animationType="fade" onRequestClose={onClose}>
+      <Modal visible={visible && !showPasswordModal && !showDiagnostics} transparent animationType="fade" onRequestClose={onClose}>
         <TouchableWithoutFeedback onPress={onClose}>
           <View style={styles.modalOverlay}>
             <TouchableWithoutFeedback>
@@ -176,6 +179,21 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
                     <View style={styles.menuItemTextContainer}>
                       <Text style={styles.menuItemTitle}>Security & Password</Text>
                       <Text style={styles.menuItemSubtitle}>Update terminal access password</Text>
+                    </View>
+                  </NativePressable>
+
+                  <NativePressable
+                    style={styles.menuItem}
+                    onPress={() => setShowDiagnostics(true)}
+                    haptic="impactLight"
+                    scaleActive={0.98}
+                  >
+                    <View style={styles.menuItemIcon}>
+                      <Activity size={18} color={COLORS.slate700} />
+                    </View>
+                    <View style={styles.menuItemTextContainer}>
+                      <Text style={styles.menuItemTitle}>Diagnostics</Text>
+                      <Text style={styles.menuItemSubtitle}>Connection check and recent requests</Text>
                     </View>
                   </NativePressable>
 
@@ -307,6 +325,7 @@ export const UserMenuModal: React.FC<UserMenuModalProps> = ({
           </View>
         </Modal>
       )}
+      <DiagnosticsModal visible={visible && showDiagnostics} onClose={() => setShowDiagnostics(false)} />
     </>
   );
 };

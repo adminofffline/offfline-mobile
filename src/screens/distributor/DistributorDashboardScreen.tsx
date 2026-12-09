@@ -56,20 +56,20 @@ import {
   ExternalLink,
   Printer,
   Calendar,
-  Landmark,
-} from 'lucide-react-native';
+  Landmark, Activity } from 'lucide-react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
-import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { getBootstrapDashboardResponse } from '../../store/bootstrapStore';
 import { scansApi } from '../../api/scans';
 import { settlementsApi } from '../../api/settlements';
 import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
 import { LiquidGlassNavBar } from '../../components/LiquidGlassNavBar';
+import { DiagnosticsModal } from '../../components/DiagnosticsModal';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
@@ -568,7 +568,7 @@ const DistributorDateSettlementGroupCard = React.memo(({
 }: {
   group: DateSettlementGroup;
   isExpanded: boolean;
-  onToggle: () => void;
+  onToggle: (date: string, defaultExpanded: boolean) => void;
   expandedSettlementId: string | null;
   onToggleSettlement: (id: string) => void;
 }) => {
@@ -577,7 +577,7 @@ const DistributorDateSettlementGroupCard = React.memo(({
       {/* Date Header: Collapsible Toggle */}
       <NativePressable
         style={[styles.dateGroupHeader, isExpanded && styles.dateGroupHeaderExpanded]}
-        onPress={onToggle}
+        onPress={() => onToggle(group.date, true)}
         hapticType="selection"
         scaleActive={0.99}
       >
@@ -668,7 +668,17 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // Data
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [ledgerRecords, setLedgerRecords] = useState<SettlementRecord[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  // Shared in-flight GETs are deduplicated in apiCache, so unmount skips the state updates instead of
+  // aborting a request other consumers may be awaiting.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  // Each section reports its own failure so one failing call never blanks the others.
+  const [sectionErrors, setSectionErrors] = useState<{ scans: string | null; settlements: string | null }>({
+    scans: null, settlements: null,
+  });
   const [distributorRate, setDistributorRate] = useState<number | null>(CONFIG.DISTRIBUTOR_RATE_PER_CAN);
 
   useEffect(() => {
@@ -690,6 +700,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
 
   // Profile Form States
@@ -750,31 +761,34 @@ export function DistributorDashboardScreen({ navigation }: any) {
   // ── Load Real Production Data for Distributor with 0ms Cache & SWR ──
   const loadProductionData = useCallback(async (forceRefresh = false) => {
     try {
-      let primaryError: unknown = null;
+      let scansError: unknown = null;
+      let settlementsError: unknown = null;
       // First render uses what /bootstrap already delivered; the API is only called for a manual refresh
       // or for anything the bootstrap did not carry. The signed-in profile is already in AuthContext.
-      const seeded = (key: string, wrap: (value: any) => any) => {
-        const value = forceRefresh ? undefined : getBootstrapDashboardKey(key);
-        return value === undefined ? null : Promise.resolve(wrap(value));
+      const seededOr = (key: string, fetch: () => Promise<any>): Promise<any> => {
+        const hit = forceRefresh ? null : getBootstrapDashboardResponse(key);
+        return hit ? Promise.resolve(hit) : fetch();
       };
       const [distRes, publicRes, settRes] = await Promise.all([
         // Today's deliveries (whole day) — the scan log stays complete after the app is reopened.
-        (seeded('today_scans', (scans) => ({ data: { scans } })) ?? scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
-          primaryError = err;
+        seededOr('today_scans', () => scansApi.list({ today_only: true }, forceRefresh)).catch((err: unknown) => {
+          scansError = err;
           return null;
         }),
+        // Audit feed: only a fallback / brand lookup, so its failure is not surfaced on its own.
         scansApi.list({ limit: 50 }, forceRefresh).catch(() => null),
-        (seeded('settlements', (settlements) => ({ data: { settlements } })) ?? settlementsApi.list(undefined, forceRefresh)).catch((err: unknown) => {
-          primaryError = primaryError || err;
+        seededOr('settlements', () => settlementsApi.list(undefined, forceRefresh)).catch((err: unknown) => {
+          settlementsError = err;
           return null;
         }),
       ]);
 
-      if (primaryError && !distRes && !settRes) {
-        setLoadError(normalizeApiError(primaryError).message);
-      } else {
-        setLoadError(null);
-      }
+      if (!mountedRef.current) return;
+      // Each section renders from its own result; a failed one keeps its last good data and shows its own error.
+      setSectionErrors({
+        scans: distRes ? null : normalizeApiError(scansError ?? new Error('Scans unavailable')).message,
+        settlements: settRes ? null : normalizeApiError(settlementsError ?? new Error('Settlements unavailable')).message,
+      });
 
       const u = user;
       if (u) {
@@ -804,7 +818,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
       }
 
       // The capped audit feed is only a fallback for today's distributor log.
-      if (!distRes?.data?.success && Array.isArray(auditScans) && auditScans.length > 0) {
+      if (!Array.isArray(distRes?.data?.scans) && Array.isArray(auditScans) && auditScans.length > 0) {
         const today = getScanDay();
         auditScans.forEach((scan, index) => {
           const record = mapDistributorScan(scan, index, true);
@@ -815,21 +829,23 @@ export function DistributorDashboardScreen({ navigation }: any) {
         });
       }
 
-      setScans(mappedScans);
-      const initialScannedUrls = new Set<string>();
-      mappedScans.forEach((m) => {
-        const canonical = extractCleanQrId(m.can_id);
-        if (canonical) initialScannedUrls.add(canonical);
-      });
-      setScannedQrUrls(initialScannedUrls);
-      scannedQrUrlsRef.current = initialScannedUrls;
+      if (distRes) {
+        setScans(mappedScans);
+        const initialScannedUrls = new Set<string>();
+        mappedScans.forEach((m) => {
+          const canonical = extractCleanQrId(m.can_id);
+          if (canonical) initialScannedUrls.add(canonical);
+        });
+        setScannedQrUrls(initialScannedUrls);
+        scannedQrUrlsRef.current = initialScannedUrls;
+      }
 
       const settlements = settRes?.data?.settlements ?? settRes?.data;
       if (Array.isArray(settlements)) {
         setLedgerRecords(readDistributorSettlements(settlements));
       }
     } catch (e) {
-      console.warn('Failed to load distributor data:', e);
+      if (__DEV__) console.warn('Failed to load distributor data:', e);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -1181,9 +1197,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
         {/* ── TAB 1: SCAN REPORTS (Persistent layout container for 0ms instant tab switching) ── */}
         <View style={{ display: activeTab === 'scan-reports' ? 'flex' : 'none' }}>
           <TabErrorBoundary tabName="Scan Reports">
-            {loadError && (
+            {sectionErrors.scans && (
               <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-                <InlineError message={loadError} onRetry={() => loadProductionData(true)} />
+                <InlineError message={sectionErrors.scans} onRetry={() => loadProductionData(true)} />
               </View>
             )}
 
@@ -1199,7 +1215,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                   unitText="Cans"
                   unitTextColor="#475569"
                   unitBgColor="#F1F5F9"
-                  value={loadError && scans.length === 0 ? '—' : scans.length.toLocaleString('en-IN')}
+                  value={sectionErrors.scans && scans.length === 0 ? '—' : scans.length.toLocaleString('en-IN')}
                   label="Delivered Bottles"
                   delay={0}
                   loading={loading}
@@ -1213,7 +1229,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                   unitTextColor="#7C3AED"
                   unitBgColor="#F5F3FF"
                   value={
-                    loadError && scans.length === 0
+                    sectionErrors.scans && scans.length === 0
                       ? '—'
                       : distributorRate !== null
                       ? `₹${(scans.length * distributorRate).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
@@ -1317,7 +1333,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                 <View style={styles.scanRowsSurface}>
                   {displayedScans.map((scan, index) => (
                     <View key={scan.id} style={index > 0 ? styles.scanRowDivider : undefined}>
-                      <DistributorScanCardItem key={scan.id} scan={scan} />
+                      <DistributorScanCardItem scan={scan} />
                     </View>
                   ))}
                 </View>
@@ -1422,6 +1438,10 @@ export function DistributorDashboardScreen({ navigation }: any) {
               </Text>
             </View>
 
+            {sectionErrors.settlements && (
+              <InlineError message={sectionErrors.settlements} onRetry={() => loadProductionData(true)} />
+            )}
+
             {/* Settlement Cards: Date-Wise Groups */}
             <View style={styles.settlementList}>
               {loading && ledgerRecords.length === 0 ? (
@@ -1430,7 +1450,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
                   <SettlementCardSkeleton />
                   <SettlementCardSkeleton />
                 </>
-              ) : ledgerRecords.length === 0 ? (
+              ) : ledgerRecords.length === 0 && sectionErrors.settlements ? null
+              : ledgerRecords.length === 0 ? (
                 <View style={styles.emptyState}>
                   <TrendingUp color="#94A3B8" size={32} />
                   <Text style={styles.emptyTitle}>No settlements recorded</Text>
@@ -1455,8 +1476,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
                         key={group.date}
                         group={group}
                         isExpanded={isGroupExpanded}
-                        onToggle={() => handleToggleDateGroup(group.date, true)}
-                        expandedSettlementId={expandedSettlementId}
+                        onToggle={handleToggleDateGroup}
+                        expandedSettlementId={group.settlements.some((r) => r.id === expandedSettlementId) ? expandedSettlementId : null}
                         onToggleSettlement={handleToggleSettlement}
                       />
                     );
@@ -1722,6 +1743,19 @@ export function DistributorDashboardScreen({ navigation }: any) {
               <Text style={styles.userMenuItemText}>Change Password</Text>
             </NativePressable>
 
+            <NativePressable
+              style={styles.userMenuItem}
+              onPress={() => {
+                setShowUserMenu(false);
+                setShowDiagnostics(true);
+              }}
+              hapticType="selection"
+              scaleActive={0.98}
+            >
+              <Activity color="#0284C7" size={17} />
+              <Text style={styles.userMenuItemText}>Diagnostics</Text>
+            </NativePressable>
+
             <View style={styles.menuDivider} />
 
             <NativePressable
@@ -1739,6 +1773,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
           </View>
         </View>
       )}
+
+      <DiagnosticsModal visible={showDiagnostics} onClose={() => setShowDiagnostics(false)} />
 
       {/* ── MODAL 4: CHANGE PASSWORD (Apple Themed Redesign) ── */}
       {showChangePasswordModal && (

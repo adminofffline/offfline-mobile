@@ -1,8 +1,48 @@
-import React from 'react';
-import { Modal, View, Text, Image, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Modal, View, Text, Image, Animated, Easing, StyleSheet } from 'react-native';
 import { COLORS, SPACING, RADIUS, TYPOGRAPHY } from '../../constants/theme';
 
 const O_MARK = require('../../../assets/branding/offfline-o-mark.png');
+
+/** Logo that breathes inside a soft expanding ring. */
+const PulsingMark: React.FC = () => {
+  const breathe = useRef(new Animated.Value(0)).current;
+  const ring = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const breatheLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breathe, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(breathe, { toValue: 0, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
+    );
+    const ringLoop = Animated.loop(
+      Animated.timing(ring, { toValue: 1, duration: 1600, easing: Easing.out(Easing.quad), useNativeDriver: true })
+    );
+    breatheLoop.start();
+    ringLoop.start();
+    return () => {
+      breatheLoop.stop();
+      ringLoop.stop();
+    };
+  }, [breathe, ring]);
+
+  const scale = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1.08] });
+  const ringScale = ring.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1.9] });
+  const ringOpacity = ring.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0] });
+
+  return (
+    <View style={styles.markWrap}>
+      <Animated.View style={[styles.ring, { opacity: ringOpacity, transform: [{ scale: ringScale }] }]} />
+      <Animated.Image
+        source={O_MARK}
+        style={[styles.logo, { transform: [{ scale }] }]}
+        resizeMode="contain"
+        accessibilityLabel="Offfline"
+      />
+    </View>
+  );
+};
 
 export const BrandedLoadingOverlay: React.FC<{
   visible: boolean;
@@ -12,10 +52,9 @@ export const BrandedLoadingOverlay: React.FC<{
 
   return (
     <Modal transparent visible={visible} animationType="fade" statusBarTranslucent>
-      <View style={styles.backdrop}>
+      <View style={styles.backdrop} accessibilityRole="progressbar" accessibilityLabel={message}>
         <View style={styles.card}>
-          <Image source={O_MARK} style={styles.logo} resizeMode="contain" accessibilityLabel="Offfline" />
-          <ActivityIndicator size="small" color={COLORS.info} style={{ marginTop: SPACING.sm }} />
+          <PulsingMark />
           <Text style={styles.text}>{message}</Text>
         </View>
       </View>
@@ -37,17 +76,30 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.xl,
     paddingHorizontal: SPACING.xxl,
     alignItems: 'center',
-    minWidth: 180,
+    minWidth: 200,
+  },
+  markWrap: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ring: {
+    position: 'absolute',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.info,
   },
   logo: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
   },
   text: {
     ...TYPOGRAPHY.sm,
     fontWeight: '700',
     color: COLORS.slate800,
-    marginTop: SPACING.sm,
+    marginTop: SPACING.md,
     textAlign: 'center',
   },
 });

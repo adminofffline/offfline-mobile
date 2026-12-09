@@ -22,7 +22,7 @@ import {
 } from 'lucide-react-native';
 import { Alert } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
-import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { getBootstrapDashboardResponse } from '../../store/bootstrapStore';
 import { waterPlantApi } from '../../api/waterPlant';
 import apiCache from '../../api/cache';
 import { WaterPlantDailyOutputEntry } from '../../types';
@@ -62,8 +62,9 @@ export const WaterPlantOutputScreen: React.FC = () => {
     }
     setLoadError(null);
     try {
-      const seeded = forceRefresh ? undefined : getBootstrapDashboardKey<any[]>('daily_outputs');
-      const list = Array.isArray(seeded) ? seeded : (await waterPlantApi.getOutput(forceRefresh))?.data?.daily_outputs;
+      const outputRes = (forceRefresh ? null : getBootstrapDashboardResponse('daily_outputs'))
+        ?? (await waterPlantApi.getOutput(forceRefresh));
+      const list = outputRes?.data?.daily_outputs;
       if (Array.isArray(list)) {
         setEntries(list);
       }

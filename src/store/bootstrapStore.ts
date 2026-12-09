@@ -2,6 +2,7 @@ import { fetchBootstrap } from '../api/bootstrap';
 import { applyRuntimeConfig } from '../constants/config';
 import { isSectionError } from '../types/bootstrap';
 import { clearBootstrapCache, loadBootstrapCache, saveBootstrapCache } from '../utils/bootstrapCache';
+import { dashboardPieceAsResponse } from '../utils/bootstrapShape';
 import type { BootstrapPayload, BootstrapSectionName } from '../types/bootstrap';
 
 /**
@@ -167,5 +168,11 @@ export function getBootstrapDashboardKey<T = any>(key: string): T | undefined {
   const dashboard = state.data?.dashboard;
   if (!dashboard || isSectionError(dashboard)) return undefined;
   const value = (dashboard as Record<string, any>)[key];
-  return value === undefined || value === null ? undefined : (value as T);
+  if (value === undefined || value === null || isSectionError(value)) return undefined;
+  return value as T;
+}
+
+/** The same piece as an API-shaped response; null when the bootstrap did not carry it. */
+export function getBootstrapDashboardResponse(key: string): { data: any } | null {
+  return dashboardPieceAsResponse(state.data?.dashboard, key);
 }

@@ -21,7 +21,7 @@ import {
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { useAuth } from '../../context/AuthContext';
 import { profileApi } from '../../api/profile';
-import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
+import { getBootstrapDashboardResponse } from '../../store/bootstrapStore';
 import { campaignsApi } from '../../api/campaigns';
 import { waterPlantApi } from '../../api/waterPlant';
 import apiCache from '../../api/cache';
@@ -64,10 +64,8 @@ export const WaterPlantBatchesScreen: React.FC = () => {
     setError(null);
     try {
       // Profile and campaigns come from /bootstrap on first render; API calls are for refresh only.
-      const seededProfile = forceRefresh ? undefined : getBootstrapDashboardKey<any>('profile');
-      const profRes = seededProfile
-        ? { data: { profile: seededProfile } }
-        : await profileApi.get(user?._id, forceRefresh).catch(() => null);
+      const profRes = (forceRefresh ? null : getBootstrapDashboardResponse('profile'))
+        ?? (await profileApi.get(user?._id, forceRefresh).catch(() => null));
       const p = (profRes as any)?.data?.profile?.plant_profile || (profRes as any)?.data?.profile;
       if (p && (p.min_capacity != null || p.max_capacity != null || p.has_inhouse_printer != null)) {
         if (p.min_capacity != null) setMinCapacity(String(p.min_capacity));
@@ -75,8 +73,9 @@ export const WaterPlantBatchesScreen: React.FC = () => {
         setHasInhousePrinter(Boolean(p.has_inhouse_printer));
       }
 
-      const seededCampaigns = forceRefresh ? undefined : getBootstrapDashboardKey<any[]>('campaigns');
-      const list = Array.isArray(seededCampaigns) ? seededCampaigns : (await campaignsApi.list(forceRefresh))?.data?.campaigns || [];
+      const campaignsRes = (forceRefresh ? null : getBootstrapDashboardResponse('campaigns'))
+        ?? (await campaignsApi.list(forceRefresh));
+      const list = campaignsRes?.data?.campaigns || [];
       setBatches(list);
     } catch (e) {
       const norm = normalizeApiError(e);
