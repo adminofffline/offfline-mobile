@@ -41,6 +41,7 @@ import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import { NativePressable } from './common/NativePressable';
 import { useLocation } from '../context/LocationContext';
 import { extractCleanQrId, isValidQrId } from '../utils/qrCode';
+import { isDuplicateScanError } from '../utils/scanErrors';
 import { createScanFrameGate, getMaxConcurrentScans } from '../utils/scanFrameGate';
 
 const { width } = Dimensions.get('window');
@@ -543,11 +544,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
             return;
           }
 
-          const isDup =
-            err?.response?.status === 409 ||
-            err?.response?.data?.already_scanned ||
-            errCode === 'QR_ALREADY_SCANNED' ||
-            errMsg.toLowerCase().includes('already');
+          const isDup = isDuplicateScanError(err);
 
           if (isDup) {
             sessionScannedUrlsRef.current.add(canonicalUrl);

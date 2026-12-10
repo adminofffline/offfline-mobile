@@ -63,6 +63,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/BootstrapContext';
 import { useLocation } from '../../context/LocationContext';
 import { extractCleanQrId } from '../../utils/qrCode';
+import { isDuplicateScanError } from '../../utils/scanErrors';
 import { getBootstrapDashboardKey } from '../../store/bootstrapStore';
 import { scansApi } from '../../api/scans';
 import { settlementsApi } from '../../api/settlements';
@@ -978,11 +979,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
           };
         }
 
-        const isDup =
-          err?.response?.status === 409 ||
-          err?.response?.data?.already_scanned ||
-          err?.response?.data?.code === 'QR_ALREADY_SCANNED' ||
-          err?.response?.data?.message?.toLowerCase?.()?.includes('already');
+        const isDup = isDuplicateScanError(err);
 
         const canonicalUrl = extractCleanQrId(scannedCode);
         if (isDup) {
