@@ -7,6 +7,7 @@ import {
   GestureResponderEvent,
   StyleSheet,
   Insets,
+  AccessibilityState,
 } from 'react-native';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 
@@ -38,6 +39,7 @@ export interface NativePressableProps {
   testID?: string;
   accessibilityLabel?: string;
   accessibilityRole?: any;
+  accessibilityState?: AccessibilityState;
 }
 
 const DEFAULT_HIT_SLOP: Insets = { top: 6, bottom: 6, left: 6, right: 6 };
@@ -60,6 +62,7 @@ export const NativePressableComponent: React.FC<NativePressableProps> = ({
   testID,
   accessibilityLabel,
   accessibilityRole,
+  accessibilityState,
 }) => {
   const targetScale = scaleActive ?? activeScale ?? 0.97;
   const targetHaptic = hapticType ?? haptic ?? 'impactLight';
@@ -172,6 +175,7 @@ export const NativePressableComponent: React.FC<NativePressableProps> = ({
       testID={testID}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole={accessibilityRole}
+      accessibilityState={accessibilityState}
       style={({ pressed }) => {
         if (typeof style === 'function') {
           const resolved = style({ pressed });
