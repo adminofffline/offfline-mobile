@@ -24,6 +24,7 @@ import { COLORS, SPACING, RADIUS, TYPOGRAPHY, SHADOWS } from '../../constants/th
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
+import { FadeInView } from '../../components/common/FadeInView';
 
 interface UnifiedLoginScreenProps {
   navigation: any;
@@ -74,15 +75,15 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
           keyboardShouldPersistTaps="handled"
         >
           {/* Brand Header */}
-          <View style={styles.brandHeader}>
+          <FadeInView style={styles.brandHeader}>
             <OffflineBrandWordmark
               size="lg"
               align="center"
             />
-          </View>
+          </FadeInView>
 
           {/* Login Card */}
-          <View style={styles.card}>
+          <FadeInView style={styles.card} delay={90}>
             <Text style={styles.cardHeading}>Sign In</Text>
 
             {/* Error Alert */}
@@ -239,7 +240,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
                 </Text>
               </NativePressable>
             </View>
-          </View>
+          </FadeInView>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -249,7 +250,7 @@ export const UnifiedLoginScreen: React.FC<UnifiedLoginScreenProps> = ({ navigati
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
   },
   keyboardView: {
     flex: 1,
@@ -280,7 +281,7 @@ const styles = StyleSheet.create({
   cardHeading: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#111C24',
+    color: '#0A1631',
     letterSpacing: -0.3,
     marginBottom: 16,
   },
@@ -325,7 +326,7 @@ const styles = StyleSheet.create({
   segmentedRoleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F5F1E8',
+    backgroundColor: '#E8F0FE',
     borderRadius: 14,
     padding: 3.5,
     borderWidth: 1,
@@ -359,13 +360,13 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   segmentTabTextActiveDistributor: {
-    color: '#111C24',
+    color: '#0A1631',
     fontWeight: '800',
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
     borderWidth: 1,
     borderColor: '#EAE6DF',
     borderRadius: 13,
@@ -384,7 +385,7 @@ const styles = StyleSheet.create({
     height: '100%',
     fontSize: 13,
     fontWeight: '500',
-    color: '#111C24',
+    color: '#0A1631',
     paddingVertical: 0,
   },
   eyeBtn: {

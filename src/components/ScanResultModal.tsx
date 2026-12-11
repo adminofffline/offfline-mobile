@@ -221,12 +221,12 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
                 {isWaterPlant ? (
                   <Building2 size={12} color="#056B4A" />
                 ) : (
-                  <Truck size={12} color="#D6B477" />
+                  <Truck size={12} color="#4C8DFF" />
                 )}
                 <Text
                   style={[
                     styles.modeBadgeText,
-                    { color: isWaterPlant ? '#056B4A' : '#D6B477' },
+                    { color: isWaterPlant ? '#056B4A' : '#4C8DFF' },
                   ]}
                 >
                   {isWaterPlant ? 'PLANT BOTTLING' : 'DISTRIBUTION'}
@@ -263,7 +263,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
             >
               <View style={styles.qrCodeBoxLeft}>
                 <View style={styles.qrIconWrapper}>
-                  <QrCode size={18} color="#D6B477" />
+                  <QrCode size={18} color="#4C8DFF" />
                 </View>
                 <View>
                   <Text style={styles.qrLabel}>SCANNED TOKEN / CAN ID</Text>
@@ -310,7 +310,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
                     {isWaterPlant ? (
                       <Droplets size={20} color="#056B4A" />
                     ) : (
-                      <TrendingUp size={20} color="#D6B477" />
+                      <TrendingUp size={20} color="#4C8DFF" />
                     )}
                   </View>
                   <View>
@@ -330,7 +330,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
               {data.campaignTitle && (
                 <View style={styles.gridRow}>
                   <View style={styles.gridIconCircle}>
-                    <Sparkles size={14} color="#D6B477" />
+                    <Sparkles size={14} color="#4C8DFF" />
                   </View>
                   <View style={styles.gridInfo}>
                     <Text style={styles.gridLabel}>CAMPAIGN</Text>
@@ -345,7 +345,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
               {(data.locationName || data.plantName || data.distributorName) && (
                 <View style={styles.gridRow}>
                   <View style={styles.gridIconCircle}>
-                    <MapPin size={14} color="#D6B477" />
+                    <MapPin size={14} color="#4C8DFF" />
                   </View>
                   <View style={styles.gridInfo}>
                     <Text style={styles.gridLabel}>OPERATIONAL LOCATION</Text>
@@ -382,7 +382,7 @@ export const ScanResultModal: React.FC<ScanResultModalProps> = ({
               {/* Timestamp & GPS Verification */}
               <View style={styles.gridRow}>
                 <View style={styles.gridIconCircle}>
-                  <Clock size={14} color="#D6B477" />
+                  <Clock size={14} color="#4C8DFF" />
                 </View>
                 <View style={styles.gridInfo}>
                   <Text style={styles.gridLabel}>AUDIT TIMESTAMP</Text>
@@ -454,7 +454,7 @@ const styles = StyleSheet.create({
   cardContainer: {
     width: Math.min(width - 32, 420),
     maxHeight: height * 0.84,
-    backgroundColor: '#0A141A',
+    backgroundColor: '#070F24',
     borderRadius: 24,
     borderWidth: 1.5,
     borderColor: 'rgba(255, 255, 255, 0.12)',

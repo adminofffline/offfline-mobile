@@ -1292,7 +1292,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             ) : filteredRecords.length === 0 ? (
               <View style={styles.emptyState}>
                 <View style={styles.emptyIconCircle}>
-                  <QrCode color="#111C24" size={26} />
+                  <QrCode color="#0A1631" size={26} />
                 </View>
                 <Text style={styles.emptyTitle}>
                   {debouncedSearchQuery.trim() ? 'No scans match your search' : 'No scans found for this date'}
@@ -1331,7 +1331,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
                       <Text style={styles.loadMoreBtnText}>
                         Load More (+{Math.min(PAGE_SIZE, filteredRecords.length - scansLimit)})
                       </Text>
-                      <ChevronDown size={15} color="#111C24" />
+                      <ChevronDown size={15} color="#0A1631" />
                     </NativePressable>
                   </View>
                 )}
@@ -1898,7 +1898,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
     borderWidth: 1.2,
     borderColor: '#E6D7C3',
     alignItems: 'center',
@@ -1909,12 +1909,12 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: '#D6B477',
+    color: '#4C8DFF',
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.2,
@@ -2169,7 +2169,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 16,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
@@ -2191,7 +2191,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
@@ -2221,7 +2221,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     paddingHorizontal: 12,
     paddingVertical: 6.5,
     borderRadius: 14,
@@ -2684,7 +2684,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   navTabTextActiveIndigo: {
-    color: '#111C24',
+    color: '#0A1631',
     fontWeight: '800',
   },
   floatingCenterWrap: {
@@ -2696,13 +2696,13 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: -28,
     borderWidth: 4,
     borderColor: '#FFFFFF',
-    shadowColor: '#111C24',
+    shadowColor: '#0A1631',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
@@ -2771,7 +2771,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 48,
     height: 48,
-    borderColor: '#D6B477',
+    borderColor: '#4C8DFF',
   },
   cornerTopLeft: {
     top: 0,
@@ -2807,8 +2807,8 @@ const styles = StyleSheet.create({
     left: 8,
     right: 8,
     height: 2.5,
-    backgroundColor: '#D6B477',
-    shadowColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
+    shadowColor: '#4C8DFF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 8,
@@ -2853,7 +2853,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 12,
@@ -2898,8 +2898,8 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#D6B477',
-    shadowColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
+    shadowColor: '#4C8DFF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 6,
@@ -3162,13 +3162,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
     borderWidth: 1,
     borderColor: '#E6D7C3',
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 20,
-    shadowColor: '#111C24',
+    shadowColor: '#0A1631',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
     shadowRadius: 6,
@@ -3177,7 +3177,7 @@ const styles = StyleSheet.create({
   loadMoreBtnText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#111C24',
+    color: '#0A1631',
   },
   allLoadedBadge: {
     flexDirection: 'row',
@@ -3350,13 +3350,13 @@ const styles = StyleSheet.create({
 
   // Done Button
   sheetDoneBtn: {
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     borderRadius: 20,
     height: 48,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 16,
-    shadowColor: '#111C24',
+    shadowColor: '#0A1631',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
