@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { COLORS } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useAccess } from '../context/BootstrapContext';
 import { AuthNavigator } from './AuthNavigator';
@@ -9,8 +10,14 @@ import { AdminLandingScreen } from '../screens/admin/AdminLandingScreen';
 import { WaitingForApprovalScreen, RegistrationRejectedScreen } from '../screens/auth/StatusScreens';
 import { AppErrorBoundary } from '../components/common/AppErrorBoundary';
 import { ErrorScreen } from '../components/common/ErrorScreen';
-import { BrandedLoadingOverlay } from '../components/common/BrandedLoadingOverlay';
+import { SessionSplash } from '../components/common/SessionSplash';
 import { CONFIG, hydrateRuntimeConfig, subscribeConfigChanges } from '../constants/config';
+
+/** Paper background under every screen, so transitions never flash white or black. */
+const NAV_THEME = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, background: COLORS.background, card: COLORS.white, primary: COLORS.brandBlue, border: COLORS.line, text: COLORS.ink },
+};
 
 const LINKING_CONFIG = {
   prefixes: ['offfline://', 'https://offfline.in'],
@@ -33,7 +40,7 @@ export function RootNavigator() {
   }, []);
 
   if (loading) {
-    return <BrandedLoadingOverlay visible={true} message="Restoring your session..." />;
+    return <SessionSplash message="Restoring your session…" />;
   }
 
   if (maintenanceMode) {
@@ -61,7 +68,7 @@ export function RootNavigator() {
   }
 
   return (
-    <NavigationContainer linking={LINKING_CONFIG}>
+    <NavigationContainer linking={LINKING_CONFIG} theme={NAV_THEME}>
       <AppErrorBoundary screenName="RootNavigation">
         {!token || !user ? (
           <AuthNavigator />

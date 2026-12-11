@@ -99,7 +99,7 @@ const MapPinIcon = ({ size = 20, color = '#056B4A' }: { size?: number; color?: s
   </Svg>
 );
 
-const DocSheetIcon = ({ size = 20, color = '#111C24' }: { size?: number; color?: string }) => (
+const DocSheetIcon = ({ size = 20, color = '#0A1631' }: { size?: number; color?: string }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
       d="M5 4C5 2.89543 5.89543 2 7 2H13.8L19 7.2V20C19 21.1046 18.1046 22 17 22H7C5.89543 22 5 21.1046 5 20V4Z"
@@ -2526,7 +2526,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: '#FAF7F2',
+    backgroundColor: '#F7F9FC',
     borderWidth: 1.2,
     borderColor: '#E6D7C3',
     alignItems: 'center',
@@ -2537,12 +2537,12 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#111C24',
+    backgroundColor: '#0A1631',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: '#D6B477',
+    color: '#4C8DFF',
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 0.2,
@@ -3877,7 +3877,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 48,
     height: 48,
-    borderColor: '#D6B477',
+    borderColor: '#4C8DFF',
   },
   cornerTopLeft: {
     top: 0,
@@ -3913,8 +3913,8 @@ const styles = StyleSheet.create({
     left: 8,
     right: 8,
     height: 2.5,
-    backgroundColor: '#D6B477',
-    shadowColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
+    shadowColor: '#4C8DFF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 8,
@@ -4004,8 +4004,8 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: '#D6B477',
-    shadowColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
+    shadowColor: '#4C8DFF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 6,

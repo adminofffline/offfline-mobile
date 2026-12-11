@@ -1,30 +1,45 @@
-import React, { useEffect, useRef } from 'react';
-import { View, Animated, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { View, Animated, Easing, StyleSheet } from 'react-native';
 import { COLORS, RADIUS, SPACING } from '../../constants/theme';
+
+// One animation drives every skeleton block on screen (instead of one loop per block).
+const sharedPulse = new Animated.Value(0);
+let pulseUsers = 0;
+let pulseLoop: Animated.CompositeAnimation | null = null;
+
+function retainPulse() {
+  if (pulseUsers++ === 0) {
+    pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(sharedPulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(sharedPulse, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ])
+    );
+    pulseLoop.start();
+  }
+}
+
+function releasePulse() {
+  if (--pulseUsers === 0) {
+    pulseLoop?.stop();
+    pulseLoop = null;
+  }
+}
+
+const pulseOpacity = sharedPulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
 
 export const SkeletonBlock: React.FC<{ style?: any; borderRadius?: number }> = ({
   style,
   borderRadius = RADIUS.sm,
 }) => {
-  const pulse = useRef(new Animated.Value(0.45)).current;
-
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 0.9, duration: 700, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0.45, duration: 700, useNativeDriver: true }),
-      ])
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
+    retainPulse();
+    return releasePulse;
+  }, []);
 
   return (
     <Animated.View
-      style={[
-        { backgroundColor: COLORS.slate200, borderRadius, opacity: pulse },
-        style,
-      ]}
+      style={[{ backgroundColor: COLORS.line, borderRadius, opacity: pulseOpacity }, style]}
     />
   );
 };

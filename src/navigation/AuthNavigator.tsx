@@ -6,6 +6,8 @@ import { DistributorRegisterScreen } from '../screens/auth/DistributorRegisterSc
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { ErrorScreen } from '../components/common/ErrorScreen';
 
+import { COLORS } from '../constants/theme';
+
 const Stack = createNativeStackNavigator();
 
 const AuthNotFoundScreen: React.FC<{ navigation: any }> = ({ navigation }) => (
@@ -23,6 +25,8 @@ export function AuthNavigator() {
       screenOptions={{
         headerShown: false,
         animation: 'slide_from_right',
+        animationDuration: 260,
+        contentStyle: { backgroundColor: COLORS.background },
       }}
     >
       <Stack.Screen name="UnifiedLogin" component={UnifiedLoginScreen} />

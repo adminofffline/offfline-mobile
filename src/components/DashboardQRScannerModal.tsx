@@ -777,7 +777,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                     hapticType="selection"
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
-                    {torch ? <Flashlight color="#D6B477" size={17} /> : <FlashlightOff color="#F5F1E8" size={17} />}
+                    {torch ? <Flashlight color="#4C8DFF" size={17} /> : <FlashlightOff color="#F7F9FC" size={17} />}
                   </NativePressable>
 
                   <NativePressable
@@ -786,7 +786,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                     hapticType="selection"
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                   >
-                    <SwitchCamera color="#F5F1E8" size={17} />
+                    <SwitchCamera color="#F7F9FC" size={17} />
                   </NativePressable>
                 </>
               )}
@@ -797,7 +797,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
                 hapticType="impactLight"
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <X color="#F5F1E8" size={17} />
+                <X color="#F7F9FC" size={17} />
               </NativePressable>
             </View>
           </View>
@@ -905,7 +905,7 @@ const ActiveScannerContent: React.FC<Omit<DashboardQRScannerModalProps, 'visible
 
             {/* Viewfinder Guidance Indicator */}
             <View style={styles.scannerGuidanceCluster}>
-              <QrCode size={16} color="#D6B477" />
+              <QrCode size={16} color="#4C8DFF" />
               <Text style={styles.scannerGuidanceText} numberOfLines={1}>
                 {sessionCount > 0 ? `${sessionCount} ${sessionCount === 1 ? 'Can' : 'Cans'} Scanned` : 'Scan QR on Bottle'}
               </Text>
@@ -1116,7 +1116,7 @@ const styles = StyleSheet.create({
   // ── Permission Screen Styles ──
   permissionScreenContainer: {
     flex: 1,
-    backgroundColor: '#0A141A',
+    backgroundColor: '#070F24',
     justifyContent: 'space-between',
   },
   permissionTopSafeArea: {
@@ -1162,7 +1162,7 @@ const styles = StyleSheet.create({
   permissionTitle: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#F5F1E8',
+    color: '#F7F9FC',
     letterSpacing: -0.3,
     textAlign: 'center',
     marginBottom: 10,
@@ -1189,7 +1189,7 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   permissionCampaignPillText: {
-    color: '#D6B477',
+    color: '#4C8DFF',
     fontSize: 12.5,
     fontWeight: '600',
   },
@@ -1230,7 +1230,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   continueSimSecondaryBtnText: {
-    color: '#F5F1E8',
+    color: '#F7F9FC',
     fontSize: 13.5,
     fontWeight: '600',
   },
@@ -1238,11 +1238,11 @@ const styles = StyleSheet.create({
   // ── Scanner Screen Styles ──
   scannerModalOverlay: {
     flex: 1,
-    backgroundColor: '#0A141A',
+    backgroundColor: '#070F24',
   },
   simBgCanvas: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#0A141A',
+    backgroundColor: '#070F24',
   },
   floatingHeaderSafeArea: {
     zIndex: 10,
@@ -1313,7 +1313,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 32,
     height: 32,
-    borderColor: '#F5F1E8',
+    borderColor: '#E8F0FE',
   },
   cornerBracketWarning: {
     borderColor: '#F59E0B',
@@ -1348,8 +1348,8 @@ const styles = StyleSheet.create({
   },
   laserLine: {
     height: 2.5,
-    backgroundColor: '#D6B477',
-    shadowColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
+    shadowColor: '#4C8DFF',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.95,
     shadowRadius: 8,
@@ -1389,10 +1389,10 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#D6B477',
+    backgroundColor: '#4C8DFF',
   },
   sessionCounterText: {
-    color: '#F5F1E8',
+    color: '#F7F9FC',
     fontSize: 13,
     fontWeight: '600',
     letterSpacing: 0.1,
@@ -1469,7 +1469,7 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     position: 'relative',
     overflow: 'hidden',
-    shadowColor: '#0A141A',
+    shadowColor: '#070F24',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.45,
     shadowRadius: 16,
@@ -1501,7 +1501,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   multiplierText: {
-    color: '#F5F1E8',
+    color: '#F7F9FC',
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: -0.2,
@@ -1538,7 +1538,7 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   dockActionTextEmpty: {
-    color: '#F5F1E8',
+    color: '#F7F9FC',
     fontSize: 13.5,
     fontWeight: '700',
     letterSpacing: -0.2,

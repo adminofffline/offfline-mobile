@@ -196,8 +196,8 @@ const styles = StyleSheet.create({
 
   // Variants
   btnPrimary: {
-    backgroundColor: '#111C24',
-    shadowColor: '#111C24',
+    backgroundColor: '#0A1631',
+    shadowColor: '#0A1631',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.14,
     shadowRadius: 8,
@@ -215,8 +215,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   btnDistributor: {
-    backgroundColor: '#111C24',
-    shadowColor: '#111C24',
+    backgroundColor: '#0A1631',
+    shadowColor: '#0A1631',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
