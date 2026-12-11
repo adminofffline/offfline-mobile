@@ -334,11 +334,16 @@ const DistributorSettlementCardItem = React.memo(({
   isExpanded: boolean;
   onToggle: (id: string) => void;
 }) => {
-  const displayTitle = formatCampaignTitle(record.campaignTitle);
+  const displayTitle = formatCampaignTitle(record.campaignTitle) || 'Settlement';
+  const details = [record.brandName.trim(), cleanLocationDisplay(record.locationTitle || '')]
+    .filter(Boolean)
+    .join(' • ');
 
   return (
     <View style={[styles.settlementCardContainer, isExpanded && styles.settlementCardContainerExpanded]}>
       <NativePressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isExpanded }}
         style={styles.settlementCard}
         onPress={() => onToggle(record.id)}
         hapticType="selection"
@@ -348,9 +353,7 @@ const DistributorSettlementCardItem = React.memo(({
           <Text style={styles.settlementCardTitle} numberOfLines={1}>
             {displayTitle}
           </Text>
-          <Text style={styles.settlementCardSub} numberOfLines={1}>
-            {record.brandName || ''} • {cleanLocationDisplay(record.locationTitle || '')}
-          </Text>
+          {details !== '' && <Text style={styles.settlementCardSub} numberOfLines={1}>{details}</Text>}
         </View>
 
         <View style={styles.settlementCardRight}>
@@ -2197,18 +2200,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    paddingVertical: 16,
-    paddingHorizontal: 18,
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-    marginBottom: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 15,
   },
   settlementCardSkeleton: {
     flexDirection: 'row',
@@ -2398,22 +2391,17 @@ const styles = StyleSheet.create({
 
   // ── Settlement Details ──
   settlementCardContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 5,
+    borderBottomRightRadius: 14,
+    borderBottomLeftRadius: 5,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#D6E2F5',
     overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
   },
   settlementCardContainerExpanded: {
-    borderColor: '#CBD5E1',
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#B7CFFA',
   },
   settlementAmountChevronRow: {
     flexDirection: 'row',
