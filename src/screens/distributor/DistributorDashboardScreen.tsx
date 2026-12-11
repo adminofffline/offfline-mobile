@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   View,
+  BackHandler,
   Keyboard,
   Pressable,
   Text,
@@ -8,7 +9,6 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
-  SafeAreaView,
   TextInput,
   ActivityIndicator,
   Modal,
@@ -19,10 +19,10 @@ import {
   TouchableWithoutFeedback,
   LayoutAnimation,
   UIManager,
+  useWindowDimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-  FileText,
-  QrCode,
   TrendingUp,
   Search,
   X,
@@ -70,7 +70,6 @@ import { settlementsApi } from '../../api/settlements';
 import { authApi } from '../../api/auth';
 import { api } from '../../api/client';
 import { apiCache } from '../../api/cache';
-import { LiquidGlassNavBar } from '../../components/LiquidGlassNavBar';
 import { NativePressable } from '../../components/common/NativePressable';
 import { AppleButton } from '../../components/common/AppleButton';
 import { DashboardQRScannerModal } from '../../components/DashboardQRScannerModal';
@@ -80,6 +79,13 @@ import { TabErrorBoundary } from '../../components/common/TabErrorBoundary';
 import { InlineError } from '../../components/common/DataStates';
 import { normalizeApiError } from '../../utils/apiError';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
+import { COLORS } from '../../constants/theme';
+import {
+  DeliveryOverviewHero,
+  DistributorDashboardDock,
+  ScanReportIllustration,
+  type DistributorTab,
+} from './DistributorDashboardBrand';
 import ScanDateCalendar, { formatScanDay, getScanDay } from './ScanDateCalendar';
 import {
   CONFIG,
@@ -186,171 +192,31 @@ const ShimmerBlock: React.FC<{ style?: any; borderRadius?: number }> = ({
   );
 };
 
-interface AnimatedGlassMetricTileProps {
+function DeliveryMetric({ icon, detail, value, label, loading, stacked }: {
   icon: React.ReactNode;
-  iconBgColor: string;
-  unitText: string;
-  unitTextColor?: string;
-  unitBgColor?: string;
-  value: string | number;
+  detail?: string;
+  value: string;
   label: string;
-  delay?: number;
-  loading?: boolean;
-  onPress?: () => void;
-}
-
-const AnimatedGlassMetricTileComponent: React.FC<AnimatedGlassMetricTileProps> = ({
-  icon,
-  iconBgColor,
-  unitText,
-  unitTextColor = '#64748B',
-  unitBgColor = '#F1F5F9',
-  value,
-  label,
-  delay = 0,
-  loading = false,
-  onPress,
-}) => {
-  const pressScale = useRef(new Animated.Value(1)).current;
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(8)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 280,
-        delay,
-        useNativeDriver: true,
-      }),
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        friction: 8,
-        tension: 60,
-        delay,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [delay]);
-
-  // Pulse effect when number value changes
-  useEffect(() => {
-    if (!loading) {
-      pulseAnim.setValue(1.04);
-      Animated.spring(pulseAnim, {
-        toValue: 1,
-        friction: 5,
-        tension: 120,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [value, loading]);
-
-  const handlePressIn = () => {
-    if (loading) return;
-    Animated.timing(pressScale, {
-      toValue: 0.97,
-      duration: 80,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    if (loading) return;
-    Animated.spring(pressScale, {
-      toValue: 1,
-      friction: 6,
-      tension: 140,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const handlePress = () => {
-    if (loading) return;
-    try {
-      ReactNativeHapticFeedback.trigger('selection', {
-        enableVibrateFallback: true,
-      });
-    } catch (e) {}
-    if (onPress) onPress();
-  };
-
+  loading: boolean;
+  stacked: boolean;
+}) {
   return (
-    <TouchableWithoutFeedback
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      onPress={handlePress}
-    >
-      <Animated.View
-        style={[
-          styles.glassMetricTile,
-          {
-            opacity: fadeAnim,
-            transform: [
-              { translateY: slideAnim },
-              { scale: pressScale },
-            ],
-          },
-        ]}
-      >
-        {/* Top Header Row (Icon + Unit Pill) */}
-        <View style={styles.tileHeaderRow}>
-          {loading ? (
-            <>
-              <ShimmerBlock style={{ width: 28, height: 28 }} borderRadius={8} />
-              <ShimmerBlock style={{ width: 38, height: 18 }} borderRadius={6} />
-            </>
-          ) : (
-            <>
-              <View style={[styles.tileIconSquircle, { backgroundColor: iconBgColor }]}>
-                {icon}
-              </View>
-              <View style={[styles.tileUnitPill, { backgroundColor: unitBgColor }]}>
-                <Text style={[styles.tileUnitText, { color: unitTextColor }]}>
-                  {unitText}
-                </Text>
-              </View>
-            </>
-          )}
-        </View>
-
-        {/* Big Apple Bold Counter */}
-        <View style={styles.tileCounterWrap}>
-          {loading ? (
-            <ShimmerBlock style={{ width: 68, height: 20 }} borderRadius={5} />
-          ) : (
-            <Animated.Text
-              style={[
-                styles.tileCounter,
-                { transform: [{ scale: pulseAnim }] },
-                String(value).length > 8 && { fontSize: 16 },
-                String(value).length > 6 && String(value).length <= 8 && { fontSize: 18 },
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {value}
-            </Animated.Text>
-          )}
-        </View>
-
-        {/* Label Row */}
-        <View style={styles.tileLabelWrap}>
-          {loading ? (
-            <ShimmerBlock style={{ width: '80%', height: 11 }} borderRadius={3} />
-          ) : (
-            <Text style={styles.tileLabel} numberOfLines={1} ellipsizeMode="tail">
-              {label}
-            </Text>
-          )}
-        </View>
-      </Animated.View>
-    </TouchableWithoutFeedback>
+    <View style={[styles.metric, !stacked && styles.metricInline]} accessibilityState={{ busy: loading }}>
+      <View style={styles.metricIcon} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        {icon}
+      </View>
+      <Text style={styles.metricLabel}>{label}</Text>
+      {loading ? (
+        <ShimmerBlock style={styles.metricSkeleton} borderRadius={5} />
+      ) : (
+        <>
+          <Text style={styles.metricValue}>{value}</Text>
+          {detail && <Text style={styles.metricDetail}>{detail}</Text>}
+        </>
+      )}
+    </View>
   );
-};
-
-const AnimatedGlassMetricTile = React.memo(AnimatedGlassMetricTileComponent);
+}
 
 // ── Apple Scan Card Skeleton Placeholder ──
 const ScanCardSkeleton = () => (
@@ -634,11 +500,18 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const inFlightScanCodesRef = useRef<Set<string>>(new Set());
   const scannedQrSetRef = useRef<Set<string>>(new Set());
 
-  const [activeTab, setActiveTab] = useState<'scan-reports' | 'settlement-report'>('scan-reports');
+  const [activeTab, setActiveTab] = useState<DistributorTab>('scan-reports');
+  const reportScroll = useRef<ScrollView>(null);
+  const { fontScale, width: windowWidth } = useWindowDimensions();
+  const stackMetrics = fontScale > 1.35 || windowWidth < 335;
 
-  const handleTabSelect = useCallback((tabKey: string) => {
-    setActiveTab(tabKey as any);
-  }, []);
+  const selectTab = (tab: DistributorTab) => {
+    Keyboard.dismiss();
+    if (tab !== activeTab) {
+      setActiveTab(tab);
+      reportScroll.current?.scrollTo({ y: 0, animated: false });
+    }
+  };
 
   // Search with Debounce
   const [searchQuery, setSearchQuery] = useState('');
@@ -692,6 +565,15 @@ export function DistributorDashboardScreen({ navigation }: any) {
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [expandedSettlementId, setExpandedSettlementId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showUserMenu) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setShowUserMenu(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [showUserMenu]);
 
   // Profile Form States
   const [profileOrgName, setProfileOrgName] = useState(
@@ -1120,11 +1002,14 @@ export function DistributorDashboardScreen({ navigation }: any) {
     [activeTab, filteredRecords.length, ledgerRecords.length]
   );
 
-  const todayLabel = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const hasSearch = debouncedSearchQuery.trim().length > 0;
+  const reportDate = formatScanDay(reportScanDay);
+  const avatarName = currentUser?.companyName?.trim() || currentUser?.fullName?.trim();
+  const avatarInitials = avatarName?.split(/\s+/).slice(0, 2).map((name) => Array.from(name)[0]).join('').toUpperCase() || 'DI';
 
   return (
     <SafeAreaView style={styles.safeContainer}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="dark-content" backgroundColor="#EEF4FF" />
 
       {/* ── 0. FLOATING APPLE CELEBRATION TOAST ── */}
       <AppleCelebrationToast
@@ -1132,29 +1017,27 @@ export function DistributorDashboardScreen({ navigation }: any) {
         onDismiss={() => setToastData(null)}
       />
 
-      {/* ── 1. FLOATING TOP BAR (Apple Pill Header) ── */}
       <View style={styles.header}>
         <View style={styles.headerLeftCol}>
-          <OffflineBrandWordmark
-            pageTitle={activeTab === 'scan-reports' ? 'Distributor Dashboard' : 'Distributor Settlements'}
-            size="lg"
-          />
+          <OffflineBrandWordmark size="md" />
+          <Text style={styles.headerCategoryLabel}>Distributor dashboard</Text>
         </View>
         <NativePressable
+          accessibilityRole="button"
+          accessibilityLabel="Distributor account menu"
+          accessibilityState={{ expanded: showUserMenu }}
           style={styles.avatarRingWrap}
-          onPress={() => setShowUserMenu(!showUserMenu)}
-          hapticType="selection"
-          scaleActive={0.92}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          onPress={() => setShowUserMenu(true)}
+          haptic="selection"
+          hitSlop={0}
         >
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarText}>DI</Text>
-          </View>
+          <Text style={styles.avatarText} numberOfLines={1} adjustsFontSizeToFit>{avatarInitials}</Text>
+          <ChevronDown size={13} color={COLORS.brandBlueDeep} />
         </NativePressable>
       </View>
 
-      {/* ── 2. SCROLLABLE BODY ── */}
       <ScrollView
+        ref={reportScroll}
         style={styles.mainScroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -1178,166 +1061,164 @@ export function DistributorDashboardScreen({ navigation }: any) {
         {/* ── TAB 1: SCAN REPORTS (Persistent layout container for 0ms instant tab switching) ── */}
         <View style={{ display: activeTab === 'scan-reports' ? 'flex' : 'none' }}>
           <TabErrorBoundary tabName="Scan Reports">
+            <DeliveryOverviewHero date={formatScanDay(todayScanDay)} />
             {loadError && (
-              <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+              <View style={styles.loadError}>
                 <InlineError message={loadError} onRetry={() => loadProductionData(true)} />
               </View>
             )}
 
-            {/* ── UNIFIED MASTER METRICS CARD (Apple Liquid Frosted Glass) ── */}
-            <View style={styles.unifiedGlassMasterCard}>
-              <View style={styles.glassCardSpecularShine} />
-
-              <View style={styles.metricsGridRow}>
-                {/* Delivered Bottles */}
-                <AnimatedGlassMetricTile
-                  icon={<BottleBadgeIcon size={16} color="#0891B2" />}
-                  iconBgColor="#ECFEFF"
-                  unitText="Cans"
-                  unitTextColor="#475569"
-                  unitBgColor="#F1F5F9"
-                  value={loadError && scans.length === 0 ? '—' : scans.length.toLocaleString('en-IN')}
-                  label="Delivered Bottles"
-                  delay={0}
-                  loading={loading}
-                />
-
-                {/* 4. Distribution Commission */}
-                <AnimatedGlassMetricTile
-                  icon={<RupeeBadgeIcon size={15} color="#7C3AED" />}
-                  iconBgColor="#F5F3FF"
-                  unitText={distributorRate !== null ? `${formatSettlementAmount(distributorRate)} / can` : 'Rate unavailable'}
-                  unitTextColor="#7C3AED"
-                  unitBgColor="#F5F3FF"
-                  value={
-                    loadError && scans.length === 0
-                      ? '—'
-                      : distributorRate !== null
-                      ? `₹${(scans.length * distributorRate).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
-                      : 'Unavailable'
-                  }
-                  label="Estimated Commission"
-                  delay={60}
-                  loading={loading}
-                />
-              </View>
+            <View style={[styles.metricsGridRow, stackMetrics && styles.metricsStacked]}>
+              <DeliveryMetric
+                icon={<BottleBadgeIcon size={16} color={COLORS.brandBlueDeep} />}
+                value={loadError && scans.length === 0 ? '—' : scans.length.toLocaleString('en-IN')}
+                label="Delivered bottles"
+                detail="Cans scanned"
+                loading={loading}
+                stacked={stackMetrics}
+              />
+              <DeliveryMetric
+                icon={<RupeeBadgeIcon size={15} color={COLORS.brandBlueDeep} />}
+                value={
+                  loadError && scans.length === 0
+                    ? '—'
+                    : distributorRate !== null
+                    ? `₹${(scans.length * distributorRate).toLocaleString('en-IN', { maximumFractionDigits: 1 })}`
+                    : 'Unavailable'
+                }
+                label="Estimated commission"
+                detail={distributorRate !== null ? `${formatSettlementAmount(distributorRate)} per can` : 'Rate unavailable'}
+                loading={loading}
+                stacked={stackMetrics}
+              />
             </View>
 
-          {/* ── SEARCH BAR (Pill Rounded Search Bar Matching Attachment) ── */}
-          <View style={styles.searchContainer}>
-            <Search color="#94A3B8" size={17} style={styles.searchIcon} />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search scans…"
-              accessibilityLabel="Search scans"
-              placeholderTextColor="#94A3B8"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              autoCorrect={false}
-            />
-            {searchQuery.length > 0 && (
-              <NativePressable
+            <View style={styles.reportHeading}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Scan report</Text>
+              <Pressable
+                style={styles.scanCalendarButton}
                 onPress={() => {
-                  setSearchQuery('');
-                  setDebouncedSearchQuery('');
+                  Keyboard.dismiss();
+                  setShowScanCalendar(true);
                 }}
-                style={styles.clearSearchBtn}
-                hapticType="selection"
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Choose scan date, ${reportDate}`}
               >
-                <X color="#94A3B8" size={18} />
-              </NativePressable>
-            )}
-            <Pressable
-              style={styles.scanCalendarButton}
-              onPress={() => {
-                Keyboard.dismiss();
-                setShowScanCalendar(true);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Choose scan date"
-            >
-              <Calendar size={19} color="#0F172A" />
-            </Pressable>
-          </View>
+                <Calendar size={15} color={COLORS.brandBlueDeep} />
+                <Text style={styles.scanDateLabel}>{reportDate}</Text>
+                <ChevronDown size={13} color={COLORS.brandBlueDeep} />
+              </Pressable>
+            </View>
 
-          <Text style={styles.scanDateLabel}>{formatScanDay(reportScanDay)}</Text>
-          {historyMayBeIncomplete && (
-            <Text style={styles.scanHistoryNotice}>Only the latest 1,000 scans are available. Results for this date may be incomplete.</Text>
-          )}
-
-          {/* Scans List (Memoized Cards) */}
-          <View style={styles.scansList}>
-            {isHistoricalScanDay && scanHistoryError ? (
-              <View style={styles.emptyState}>
-                <Text style={styles.emptyTitle}>Couldn’t load scan history</Text>
+            <View style={styles.searchContainer}>
+              <Search color={COLORS.slate600} size={18} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search scans…"
+                accessibilityLabel="Search scans"
+                placeholderTextColor={COLORS.slate500}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {searchQuery.length > 0 && (
                 <NativePressable
-                  style={styles.emptyActionBtn}
-                  onPress={() => {
-                    setScanHistoryError(false);
-                    setScanHistoryRetry((value) => value + 1);
-                  }}
                   accessibilityRole="button"
+                  accessibilityLabel="Clear scan search"
+                  onPress={() => {
+                    setSearchQuery('');
+                    setDebouncedSearchQuery('');
+                  }}
+                  style={styles.clearSearchBtn}
+                  haptic="selection"
+                  hitSlop={0}
                 >
-                  <Text style={styles.emptyActionBtnText}>Try again</Text>
+                  <X color={COLORS.slate600} size={18} />
                 </NativePressable>
-              </View>
-            ) : (isHistoricalScanDay ? scanHistory === null : loading && scans.length === 0) ? (
-              <View style={styles.scanRowsSurface}>
-                <ScanCardSkeleton />
-                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
-                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
-                <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
-              </View>
-            ) : filteredRecords.length === 0 ? (
-              <View style={styles.emptyState}>
-                <View style={styles.emptyIconCircle}>
-                  <QrCode color="#0A1631" size={26} />
-                </View>
-                <Text style={styles.emptyTitle}>
-                  {debouncedSearchQuery.trim() ? 'No scans match your search' : 'No scans found for this date'}
-                </Text>
-                {canScan && !isHistoricalScanDay && !debouncedSearchQuery.trim() && (
+              )}
+            </View>
+
+            {historyMayBeIncomplete && (
+              <Text style={styles.scanHistoryNotice}>Only the latest 1,000 scans are available. Results for this date may be incomplete.</Text>
+            )}
+
+            {/* Scans List (Memoized Cards) */}
+            <View style={styles.scansList}>
+              {isHistoricalScanDay && scanHistoryError ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyTitle}>Couldn’t load scan history</Text>
                   <NativePressable
                     style={styles.emptyActionBtn}
-                    onPress={() => setShowQrModal(true)}
-                    hapticType="impactLight"
-                    scaleActive={0.96}
+                    onPress={() => {
+                      setScanHistoryError(false);
+                      setScanHistoryRetry((value) => value + 1);
+                    }}
+                    accessibilityRole="button"
                   >
-                    <CameraIcon color="#FFFFFF" size={14} />
-                    <Text style={styles.emptyActionBtnText}>Scan Bottle Delivery</Text>
+                    <Text style={styles.emptyActionBtnText}>Try again</Text>
                   </NativePressable>
-                )}
-              </View>
-            ) : (
-              <>
-                <View style={styles.scanRowsSurface}>
-                  {displayedScans.map((scan, index) => (
-                    <View key={scan.id} style={index > 0 ? styles.scanRowDivider : undefined}>
-                      <DistributorScanCardItem key={scan.id} scan={scan} />
-                    </View>
-                  ))}
                 </View>
-
-                {/* ── Pagination / Lazy Loading Footer ── */}
-                {filteredRecords.length > scansLimit && (
-                  <View style={styles.paginationContainer}>
-                    <NativePressable
-                      style={styles.loadMoreBtn}
-                      onPress={() => setScansLimit((prev) => Math.min(prev + PAGE_SIZE, filteredRecords.length))}
-                      hapticType="selection"
-                      scaleActive={0.95}
-                    >
-                      <Text style={styles.loadMoreBtnText}>
-                        Load More (+{Math.min(PAGE_SIZE, filteredRecords.length - scansLimit)})
-                      </Text>
-                      <ChevronDown size={15} color="#0A1631" />
-                    </NativePressable>
+              ) : (isHistoricalScanDay ? scanHistory === null : loading && scans.length === 0) ? (
+                <View style={styles.scanRowsSurface}>
+                  <ScanCardSkeleton />
+                  <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+                  <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+                  <View style={styles.scanRowDivider}><ScanCardSkeleton /></View>
+                </View>
+              ) : filteredRecords.length === 0 ? (
+                <View style={styles.emptyState}>
+                  <ScanReportIllustration searching={hasSearch} />
+                  <Text style={styles.emptyTitle} accessibilityLiveRegion="polite">
+                    {hasSearch ? 'No matching scans' : isHistoricalScanDay ? 'No scans on this date' : 'No deliveries scanned yet'}
+                  </Text>
+                  {hasSearch && (
+                    <Text style={styles.emptySubtitle}>Try a different can ID, campaign, brand, or location.</Text>
+                  )}
+                  {canScan && !isHistoricalScanDay && !hasSearch && (
+                    <>
+                      <Text style={styles.emptySubtitle}>Scan the QR code on a delivered bottle to add it to today’s report.</Text>
+                      <NativePressable
+                        accessibilityRole="button"
+                        style={styles.emptyActionBtn}
+                        onPress={() => setShowQrModal(true)}
+                        haptic="impactLight"
+                      >
+                        <CameraIcon color={COLORS.white} size={16} />
+                        <Text style={styles.emptyActionBtnText}>Scan bottle delivery</Text>
+                      </NativePressable>
+                    </>
+                  )}
+                </View>
+              ) : (
+                <>
+                  <View style={styles.scanRowsSurface}>
+                    {displayedScans.map((scan, index) => (
+                      <View key={scan.id} style={index > 0 ? styles.scanRowDivider : undefined}>
+                        <DistributorScanCardItem key={scan.id} scan={scan} />
+                      </View>
+                    ))}
                   </View>
-                )}
-              </>
-            )}
-          </View>
+
+                  {/* ── Pagination / Lazy Loading Footer ── */}
+                  {filteredRecords.length > scansLimit && (
+                    <View style={styles.paginationContainer}>
+                      <NativePressable
+                        style={styles.loadMoreBtn}
+                        onPress={() => setScansLimit((prev) => Math.min(prev + PAGE_SIZE, filteredRecords.length))}
+                        hapticType="selection"
+                        scaleActive={0.95}
+                      >
+                        <Text style={styles.loadMoreBtnText}>
+                          Load More (+{Math.min(PAGE_SIZE, filteredRecords.length - scansLimit)})
+                        </Text>
+                        <ChevronDown size={15} color="#0A1631" />
+                      </NativePressable>
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
           </TabErrorBoundary>
         </View>
 
@@ -1346,8 +1227,9 @@ export function DistributorDashboardScreen({ navigation }: any) {
           <TabErrorBoundary tabName="Distributor Settlements">
             <View style={styles.settlementSection}>
             <View style={styles.settlementTitleRow}>
-              <Text style={styles.settlementHeaderTitle}>Settlements</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>Settlements</Text>
               <NativePressable
+                accessibilityRole="button"
                 style={styles.exportPdfBtn}
                 onPress={() => triggerToast('Exporting official PDF settlement statement...')}
                 hapticType="impactLight"
@@ -1361,6 +1243,8 @@ export function DistributorDashboardScreen({ navigation }: any) {
             {/* Settled summary */}
             <View style={styles.settlementSummaryCard}>
               <NativePressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: settlementFilter === 'SETTLED' }}
                 style={[
                   styles.settlementSummaryBtn,
                   settlementFilter === 'SETTLED' && styles.settlementSummaryBtnActiveSettled,
@@ -1401,7 +1285,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
             {/* Minimalist History Section Header */}
             <View style={styles.historySectionHeader}>
               <View style={styles.historySectionTitleRow}>
-                <Text style={styles.historySectionTitle}>Payout History</Text>
+                <Text accessibilityRole="header" style={styles.historySectionTitle}>Payout history</Text>
                 {settlementFilter !== 'ALL' && (
                   <NativePressable
                     style={styles.activeFilterChip}
@@ -1471,22 +1355,13 @@ export function DistributorDashboardScreen({ navigation }: any) {
         </View>
       </ScrollView>
 
-      {/* ── 4. FIXED LIQUID GLASS BOTTOM NAVIGATION BAR ── */}
-      <LiquidGlassNavBar
-        leftTab={{
-          key: 'scan-reports',
-          label: 'Scan Report',
-          icon: FileText,
-        }}
-        rightTab={{
-          key: 'settlement-report',
-          label: 'Settlement',
-          icon: TrendingUp,
-        }}
-        activeTab={activeTab}
-        onSelectTab={handleTabSelect}
-        onPressCenterScan={() => { if (canScan) setShowQrModal(true); }}
-      />
+      <View style={styles.dockWrap}>
+        <DistributorDashboardDock
+          activeTab={activeTab}
+          onSelectTab={selectTab}
+          onScan={canScan ? () => setShowQrModal(true) : undefined}
+        />
+      </View>
 
       {showScanCalendar && (
         <ScanDateCalendar
@@ -1681,19 +1556,22 @@ export function DistributorDashboardScreen({ navigation }: any) {
         </Modal>
       )}
 
-      {/* ── 3. USER MENU (Anchored Directly Below Top Bar) ── */}
       {showUserMenu && (
         <View style={styles.userMenuDropdownOverlay} pointerEvents="box-none">
-          <TouchableWithoutFeedback onPress={() => setShowUserMenu(false)}>
-            <View style={styles.userMenuBackdrop} />
-          </TouchableWithoutFeedback>
-          <View style={styles.userMenuCard}>
+          <Pressable
+            style={styles.userMenuBackdrop}
+            onPress={() => setShowUserMenu(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close distributor account menu"
+          />
+          <View style={styles.userMenuCard} accessibilityViewIsModal onAccessibilityEscape={() => setShowUserMenu(false)}>
             <View style={styles.userMenuEmailBox}>
               <Text style={styles.userMenuName}>{profileOrgName}</Text>
               <Text style={styles.userMenuEmail}>{profileEmail}</Text>
             </View>
 
             <NativePressable
+              accessibilityRole="button"
               style={styles.userMenuItem}
               onPress={() => {
                 setShowUserMenu(false);
@@ -1702,11 +1580,12 @@ export function DistributorDashboardScreen({ navigation }: any) {
               hapticType="selection"
               scaleActive={0.98}
             >
-              <User color="#0284C7" size={17} />
+              <User color={COLORS.brandBlueDeep} size={17} />
               <Text style={styles.userMenuItemText}>Edit Profile</Text>
             </NativePressable>
 
             <NativePressable
+              accessibilityRole="button"
               style={styles.userMenuItem}
               onPress={() => {
                 setShowUserMenu(false);
@@ -1715,13 +1594,14 @@ export function DistributorDashboardScreen({ navigation }: any) {
               hapticType="selection"
               scaleActive={0.98}
             >
-              <KeyRound color="#0284C7" size={17} />
+              <KeyRound color={COLORS.brandBlueDeep} size={17} />
               <Text style={styles.userMenuItemText}>Change Password</Text>
             </NativePressable>
 
             <View style={styles.menuDivider} />
 
             <NativePressable
+              accessibilityRole="button"
               style={styles.userMenuItem}
               onPress={() => {
                 setShowUserMenu(false);
@@ -1828,7 +1708,7 @@ export function DistributorDashboardScreen({ navigation }: any) {
 const styles = StyleSheet.create({
   safeContainer: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#EEF4FF',
   },
   toastContainer: {
     position: 'absolute',
@@ -1854,237 +1734,184 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 
-  // ── Floating Apple Pill Top Bar ──
   header: {
+    width: '100%',
+    maxWidth: 650,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
-    marginTop: Platform.OS === 'ios' ? 4 : 8,
-    marginBottom: 4,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 9,
   },
   headerLeftCol: {
     flex: 1,
     marginRight: 12,
-    justifyContent: 'center',
+    gap: 3,
   },
   headerCategoryLabel: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#94A3B8',
-    letterSpacing: 1.1,
-    textTransform: 'uppercase',
-    marginBottom: 2,
-  },
-  headerTitle: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: '#0F172A',
-    letterSpacing: -0.4,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.slate600,
   },
   avatarRingWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#F7F9FC',
-    borderWidth: 1.2,
-    borderColor: '#E6D7C3',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  avatarCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#0A1631',
+    minWidth: 58,
+    minHeight: 44,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    gap: 4,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: '#CBDDFB',
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 14,
+    borderBottomLeftRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: '#4C8DFF',
+    maxWidth: 35,
+    color: COLORS.brandBlueDeep,
     fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 0.2,
   },
-
   mainScroll: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
+    width: '100%',
+    maxWidth: 650,
+    alignSelf: 'center',
     paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 100 : 85,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
-  titleRow: {
-    marginBottom: 10,
+  dockWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 5,
+    paddingBottom: 8,
   },
-  pageTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-    color: '#111827',
-  },
-
-  // ── Unified Master Metrics Card ──
-  unifiedGlassMasterCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14,
-    marginTop: 4,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 1,
-    gap: 10,
-    overflow: 'hidden',
-  },
-  glassCardSpecularShine: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.5)',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+  loadError: {
+    marginTop: 10,
   },
   metricsGridRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: 10,
+    gap: 9,
+    marginTop: 10,
+    marginBottom: 16,
   },
-  glassMetricTile: {
-    flex: 1,
-    height: 102,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    padding: 11,
+  metricsStacked: {
+    flexDirection: 'column',
+  },
+  metric: {
+    gap: 3,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 19,
+    borderTopRightRadius: 5,
+    borderBottomRightRadius: 19,
+    borderBottomLeftRadius: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
-    justifyContent: 'space-between',
+    borderColor: '#D6E2F5',
   },
-  tileHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    height: 28,
+  metricInline: {
+    flex: 1,
   },
-  tileIconSquircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+  metricIcon: {
+    width: 27,
+    height: 27,
+    borderTopLeftRadius: 9,
+    borderBottomRightRadius: 9,
+    backgroundColor: COLORS.sky,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 3,
   },
-  tileIconBlue: {
-    backgroundColor: '#EFF6FF',
-  },
-  tileIconCyan: {
-    backgroundColor: '#ECFEFF',
-  },
-  tileIconGreen: {
-    backgroundColor: '#F0FDF4',
-  },
-  tileIconPurple: {
-    backgroundColor: '#F5F3FF',
-  },
-  tileUnitPill: {
-    paddingHorizontal: 7,
-    paddingVertical: 2.5,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileUnitText: {
-    fontSize: 10.5,
+  metricLabel: {
+    fontSize: 12,
     fontWeight: '700',
-    letterSpacing: -0.2,
+    color: COLORS.slate700,
   },
-  tileCounterWrap: {
-    height: 24,
-    justifyContent: 'center',
-  },
-  tileCounter: {
-    fontSize: 20,
+  metricValue: {
+    fontSize: 22,
     fontWeight: '800',
-    color: '#0F172A',
-    letterSpacing: -0.5,
+    color: COLORS.brandNavy,
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
   },
-  tileLabelWrap: {
-    height: 16,
-    justifyContent: 'center',
-  },
-  tileLabel: {
-    fontSize: 11.5,
+  metricDetail: {
+    fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
-    letterSpacing: -0.1,
+    color: COLORS.slate600,
   },
-
-  // ── Search Bar (Pill Rounded) ──
+  metricSkeleton: {
+    width: 68,
+    height: 21,
+    marginVertical: 3,
+  },
+  reportHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 9,
+    marginBottom: 6,
+  },
+  sectionTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+    color: COLORS.brandNavy,
+  },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    gap: 8,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
-    paddingHorizontal: 15,
-    marginBottom: 12,
-    height: 46,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.02,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  searchIcon: {
-    marginRight: 9,
+    borderColor: '#D6E2F5',
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 5,
+    borderBottomRightRadius: 14,
+    borderBottomLeftRadius: 5,
+    paddingLeft: 12,
+    paddingRight: 3,
+    marginBottom: 9,
+    minHeight: 46,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13.5,
-    color: '#0F172A',
-    paddingVertical: 0,
-    fontWeight: '500',
+    fontSize: 14,
+    color: COLORS.brandNavy,
+    paddingVertical: 10,
+    paddingHorizontal: 0,
   },
   clearSearchBtn: {
-    padding: 3,
+    width: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scanCalendarButton: {
-    width: 44,
-    height: 44,
-    marginLeft: 4,
-    marginRight: -10,
-    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: 5,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
   },
   scanDateLabel: {
-    marginBottom: 8,
-    color: '#334155',
-    fontSize: 13,
+    color: COLORS.brandBlueDeep,
+    fontSize: 12,
     fontWeight: '700',
+    flexShrink: 1,
   },
   scanHistoryNotice: {
     marginBottom: 8,
-    color: '#64748B',
+    color: COLORS.slate600,
     fontSize: 12,
   },
 
@@ -2093,10 +1920,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   scanRowsSurface: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 20,
+    borderBottomLeftRadius: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBDDFB',
     overflow: 'hidden',
   },
   scanRowDivider: {
@@ -2154,99 +1984,93 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
 
-  // Empty State
   emptyState: {
-    padding: 28,
+    padding: 15,
     alignItems: 'center',
-    backgroundColor: '#F9FAFB',
-    borderRadius: 20,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 24,
+    borderBottomLeftRadius: 6,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderStyle: 'dashed',
-    marginTop: 8,
-  },
-  emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 16,
-    backgroundColor: '#F7F9FC',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
+    borderColor: '#CBDDFB',
+    gap: 6,
   },
   emptyTitle: {
-    fontSize: 12.5,
-    fontWeight: 'bold',
-    color: '#111827',
-    marginBottom: 3,
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.brandNavy,
+    textAlign: 'center',
   },
   emptySubtitle: {
-    fontSize: 11,
-    color: '#6B7280',
+    maxWidth: 255,
+    fontSize: 12,
+    color: COLORS.slate600,
     textAlign: 'center',
-    lineHeight: 15,
-    marginBottom: 14,
   },
   emptyActionBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#0A1631',
+    gap: 8,
+    backgroundColor: COLORS.brandBlueDeep,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 10,
+    marginTop: 4,
+    borderTopLeftRadius: 13,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 13,
+    borderBottomLeftRadius: 4,
   },
   emptyActionBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: 'bold',
+    flexShrink: 1,
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
   },
-
-  // Settlement Section
   settlementSection: {
     paddingTop: 4,
   },
   settlementTitleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 3,
-  },
-  settlementHeaderTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#111827',
   },
   exportPdfBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#0A1631',
+    gap: 6,
+    minHeight: 44,
+    backgroundColor: COLORS.brandBlueDeep,
     paddingHorizontal: 12,
-    paddingVertical: 6.5,
-    borderRadius: 14,
+    paddingVertical: 6,
+    borderTopLeftRadius: 13,
+    borderTopRightRadius: 4,
+    borderBottomRightRadius: 13,
+    borderBottomLeftRadius: 4,
   },
   exportPdfBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
+    color: COLORS.white,
+    fontSize: 12,
     fontWeight: '700',
   },
   // ── Settlement Summary Card ──
   settlementSummaryCard: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 24,
+    borderBottomLeftRadius: 6,
     padding: 6,
-    borderWidth: 1.2,
-    borderColor: '#E2E8F0',
+    borderWidth: 1,
+    borderColor: '#CBDDFB',
     marginTop: 8,
     marginBottom: 16,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
   },
   settlementSummaryBtn: {
     flex: 1,
@@ -2295,9 +2119,9 @@ const styles = StyleSheet.create({
     transform: [{ scale: 1.05 }],
   },
   settlementAmountSettled: {
-    fontSize: 19,
-    fontWeight: '900',
-    color: '#064E3B',
+    fontSize: 26,
+    fontWeight: '800',
+    color: COLORS.brandNavy,
     letterSpacing: -0.4,
     marginBottom: 2,
   },
@@ -2329,6 +2153,8 @@ const styles = StyleSheet.create({
   // ── Settlement History Header ──
   historySectionHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 10,
@@ -2340,7 +2166,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   historySectionTitle: {
-    fontSize: 13.5,
+    fontSize: 17,
     fontWeight: '700',
     color: '#0F172A',
     letterSpacing: -0.2,
@@ -2362,7 +2188,7 @@ const styles = StyleSheet.create({
   historySectionMeta: {
     fontSize: 11.5,
     fontWeight: '500',
-    color: '#94A3B8',
+    color: COLORS.slate600,
   },
   settlementList: {
     gap: 8,
@@ -2468,22 +2294,17 @@ const styles = StyleSheet.create({
   // ── Date-Wise Grouped Settlement Accordion Styles ──
   dateGroupContainer: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 20,
+    borderBottomLeftRadius: 6,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBDDFB',
     overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
     marginBottom: 12,
   },
   dateGroupContainerExpanded: {
-    borderColor: '#CBD5E1',
-    shadowOpacity: 0.07,
-    shadowRadius: 8,
-    elevation: 3,
+    borderColor: '#B7CFFA',
   },
   dateGroupHeader: {
     flexDirection: 'row',
@@ -2494,9 +2315,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   dateGroupHeaderExpanded: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.sky,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
+    borderBottomColor: '#CBDDFB',
   },
   dateGroupLeft: {
     flexDirection: 'row',
@@ -3083,7 +2904,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.2)',
+    backgroundColor: 'rgba(10, 22, 49, 0.18)',
   },
   userMenuCard: {
     position: 'absolute',
@@ -3091,7 +2912,10 @@ const styles = StyleSheet.create({
     right: 16,
     width: 255,
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 20,
+    borderBottomLeftRadius: 6,
     padding: 10,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 10 },
@@ -3099,11 +2923,11 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 20,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: '#CBDDFB',
   },
   userMenuEmailBox: {
     padding: 12,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: COLORS.sky,
     borderRadius: 14,
     marginBottom: 6,
   },
