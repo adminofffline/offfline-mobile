@@ -201,7 +201,7 @@ function DeliveryMetric({ icon, detail, value, label, loading, stacked }: {
   stacked: boolean;
 }) {
   return (
-    <View style={[styles.metric, !stacked && styles.metricInline]} accessibilityState={{ busy: loading }}>
+    <View style={[styles.metric, !stacked && styles.metricInline]} accessibilityState={loading ? { busy: true } : undefined}>
       <View style={styles.metricIcon} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {icon}
       </View>
