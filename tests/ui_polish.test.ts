@@ -9,7 +9,7 @@ const distReg = read('src/screens/auth/DistributorRegisterScreen.tsx');
 const modal = read('src/components/DashboardQRScannerModal.tsx');
 
 test('sign-in: no auto-capitalisation / autocorrect on email and password', () => {
-  const inputs = login.match(/<TextInput[\s\S]*?\/>/g) || [];
+  const inputs = login.match(/<TextInput\s[\s\S]*?\/>/g) || [];
   assert.equal(inputs.length, 2);
   for (const i of inputs) {
     assert.match(i, /autoCapitalize="none"/);
