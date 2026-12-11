@@ -30,7 +30,7 @@ import { FadeInView } from '../../components/common/FadeInView';
 import { NativePressable } from '../../components/common/NativePressable';
 import { OffflineBrandWordmark } from '../../components/common/OffflineBrandWordmark';
 
-const WATER_CAN = require('../../../assets/branding/hero-water-can.webp');
+const WATER_CAN = require('../../../assets/auth/hero-water-can.webp');
 const PORTAL_BACKGROUND = '#EEF4FF';
 
 const OPERATOR_ROLES = [
